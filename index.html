@@ -64,7 +64,7 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
   <div class="row" style="margin-top:10px">
     <button class="pri" id="camBtn">Kamera starten</button>
     <select id="camSel" style="width:auto;max-width:220px"><option value="">Standardkamera</option></select>
-    <button id="calBtn">Auto-Kalibrieren</button>
+    <button id="calBtn">Ausrichten &amp; kalibrieren</button>
     <button id="calManBtn">Manuell</button>
     <button id="autoBtn">Auto-Erkennung: an</button>
     <button id="refBtn">Referenz neu</button>
@@ -240,6 +240,45 @@ Spieler 2</textarea>
   #calSvg{width:130px;height:130px}
 }
 </style>
+<style>
+#align{position:fixed;inset:0;z-index:55;background:#000;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#align[hidden]{display:none}
+#alC{width:100%;height:100%;display:block}
+#alPanel{padding:10px max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));background:var(--panel);border-top:1px solid var(--line);overflow-y:auto;max-height:52vh}
+#alPanel h3{font-family:"Barlow Condensed",sans-serif;font-size:22px;margin:0 0 4px;color:var(--gold)}
+#alTips{margin:0 0 8px;padding-left:18px;font-size:14px;color:var(--mute)}#alTips li{margin:2px 0}
+.chk2{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:4px;font-size:15px}
+.chk2 li{display:grid;grid-template-columns:1.6em minmax(0,1fr);align-items:start}
+.chk2 .i{font-weight:800}.chk2 .ok .i{color:#8fe0b2}.chk2 .bad .i{color:#ff9d95}.chk2 .wait .i{color:var(--gold)}
+.chk2 small{display:block;color:var(--mute);font-size:13px}
+@media (orientation:landscape) and (max-height:560px){
+  #align{grid-template-rows:none;grid-template-columns:minmax(0,1fr) 320px}
+  #alPanel{max-height:none;border-top:0;border-left:1px solid var(--line);padding-top:max(10px,env(safe-area-inset-top))}
+}
+</style>
+<div id="align" hidden>
+  <canvas id="alC"></canvas>
+  <div id="alPanel">
+    <h3>Kamera ausrichten</h3>
+    <ul class="chk2" id="alList"></ul>
+    <div class="row">
+      <button class="pri" id="alOk" disabled>Übernehmen</button>
+      <button id="alCol">Farben zeigen</button>
+      <button id="alMan">Manuell</button>
+      <button id="alClose">Schließen</button>
+    </div>
+    <details style="margin-top:8px"><summary>So stellst du die Kamera richtig auf</summary>
+    <ol id="alTips">
+      <li><b>Ganze Scheibe ins Bild</b>, inklusive Zahlenring – sie soll das gestrichelte Feld etwa ausfüllen (60–90 % der Bildhöhe).</li>
+      <li><b>Die 20 oben</b> im Bild – Handy nicht verdreht einklemmen.</li>
+      <li><b>Position:</b> seitlich oder schräg unterhalb der Scheibe, ca. 0,5–1,2 m entfernt, damit du beim Werfen nicht im Bild stehst.</li>
+      <li><b>Winkel:</b> nicht flacher als etwa 45° – die Scheibe darf im Bild oval wirken, aber höchstens etwa halb so breit wie hoch.</li>
+      <li><b>Licht:</b> Scheibe gut und gleichmäßig beleuchtet (Lampe von vorn/oben), kein Gegenlicht, keine harten Schatten.</li>
+      <li><b>Hintergrund:</b> möglichst keine roten/grünen Flächen direkt neben der Scheibe.</li>
+      <li>Halterung fest – nach dem Übernehmen gleicht die App kleine Wackler selbst aus.</li>
+    </ol></details>
+  </div>
+</div>
 <div id="cal" hidden>
   <canvas id="calC"></canvas>
   <canvas id="loupe" hidden></canvas>
@@ -372,7 +411,7 @@ async function startCam(){
     video.srcObject=stream;await video.play();
     $('camBtn').textContent='Kamera neu starten';
     listCams();setupDims();wakeOn();
-    setTimeout(()=>runAutoCal(!!calib),1500);
+    setTimeout(()=>{if(!runAutoCal(true)&&!calib)startAlign()},1500);
     clearInterval(timer);timer=setInterval(frame,100);
   }catch(e){setStatus('Kamera nicht verfügbar','bad');hint('Fehler: '+e.message+' – Seite in Chrome/Edge öffnen und Kamerazugriff erlauben.')}
 }
@@ -772,7 +811,91 @@ $('calRedo').onclick=()=>{calPts.length=0;calUI()};
 $('calCancel').onclick=closeCal;
 $('calOk').onclick=()=>{calib=calPts.slice();store.set(calibKey(),calib);buildMap();ref=prev=empty=null;calBase=null;closeCal();
   hint('Kalibrierung gespeichert.');setTimeout(()=>hint(''),3000)};
-$('calBtn').onclick=()=>{if(!stream){hint('Zuerst die Kamera starten.');return}hint('Suche Scheibe …');setTimeout(()=>runAutoCal(false),50)};
+/* ---------- Ausrichtungs-Assistent (live) ---------- */
+const alC=$('alC'),alX=alC.getContext('2d');
+let alOn=false,alTimer=0,alRes=null,alStats=null,alShowCol=false,alGood=0;
+function startAlign(){
+  if(!stream){hint('Zuerst die Kamera starten.');return}
+  alOn=true;alRes=null;alGood=0;$('align').hidden=false;document.body.style.overflow='hidden';calibTmp=[];
+  if(!store.get('alTipsSeen',false)){$('alTips').parentElement.open=true;store.set('alTipsSeen',true)}
+  alAnalyze();alDraw();
+}
+function stopAlign(){alOn=false;clearTimeout(alTimer);$('align').hidden=true;document.body.style.overflow='';calibTmp=null;
+  setStatus(calib?'Bereit – warte auf Pfeil':'Kalibrierung nötig',calib?'ok':'busy')}
+function alAnalyze(){
+  if(!alOn)return;
+  const vw=video.videoWidth,vh=video.videoHeight;
+  if(vw&&video.readyState>=2){
+    const w=480,h=Math.round(480*vh/vw);acC.width=w;acC.height=h;acX.drawImage(video,0,0,w,h);
+    const px=acX.getImageData(0,0,w,h).data,n=w*h;
+    let lum=0,lmin=255,lmax=0;for(let j=0;j<n*4;j+=16){const l=(px[j]*77+px[j+1]*150+px[j+2]*29)>>8;lum+=l;if(l<lmin)lmin=l;if(l>lmax)lmax=l}lum/=n/4;
+    const cl=acClassify(acPrep(px,n),n,3);let red=0,green=0;for(let i=0;i<n;i++){if(cl[i]===1)red++;else if(cl[i]===2)green++}
+    let r;try{r=autoCalibPx(px,w,h)}catch(e){r={ok:false,why:e.message}}
+    alStats={w,h,lum,range:lmax-lmin,red:red/n,green:green/n,cl};alRes=r;
+    alGood=r.ok?alGood+1:0;
+  }
+  alUI();alTimer=setTimeout(alAnalyze,450);
+}
+function alGeom(r,w,h){
+  if(!r||!r.H)return null;const H=r.H,c=apH(H,0,0);let rs=[];
+  for(let k=0;k<36;k++){const t=k*10*Math.PI/180,p=apH(H,170*Math.sin(t),-170*Math.cos(t));rs.push(Math.hypot(p[0]-c[0],p[1]-c[1]))}
+  const mx=Math.max(...rs),mn=Math.min(...rs),up=apH(H,0,-170),ang=Math.atan2(up[0]-c[0],-(up[1]-c[1]))*180/Math.PI;
+  return{size:2*mx/h,ratio:mn/mx,ang,cx:c[0]/w,cy:c[1]/h};
+}
+function alUI(){
+  const S=alStats,r=alRes,items=[];
+  const it=(st,t,sub)=>items.push(`<li class="${st}"><span class="i">${st==='ok'?'✓':st==='bad'?'✗':'…'}</span><span>${t}${sub?`<small>${sub}</small>`:''}</span></li>`);
+  if(!S){it('wait','Warte auf Kamerabild …');}
+  else{
+    if(S.range<25)it('bad','Kamerabild leer oder einfarbig','Ist die Rückkamera aktiv und nichts vor der Linse? Ggf. „Kamera neu starten“ oder andere Kamera wählen.');
+    else if(S.lum<45)it('bad','Bild zu dunkel','Mehr Licht auf die Scheibe (Lampe von vorn/oben).');
+    else if(S.lum>215)it('bad','Bild überbelichtet','Gegenlicht vermeiden, Lampe nicht direkt in die Kamera.');
+    else it('ok','Bild & Helligkeit ok');
+    const col=S.red+S.green;
+    if(col<.004)it('bad','Keine Ring-Farben gefunden','Rot/Grün der Ringe nicht sichtbar: näher heran, mehr Licht. „Farben zeigen“ zeigt, was erkannt wird.');
+    else if(col>.25)it('bad','Zu viel Rot/Grün im Bild','Rote/grüne Flächen im Hintergrund – Bildausschnitt enger wählen.');
+    else it('ok','Ring-Farben sichtbar');
+    const g=alGeom(r,S.w,S.h);
+    if(!r||!r.H||!g)it('bad','Scheibe nicht gefunden',r&&r.why?r.why+'. Ganze Scheibe ins gestrichelte Feld bringen.':'Ganze Scheibe ins gestrichelte Feld bringen.');
+    else{
+      if(g.size<.45)it('bad','Scheibe zu klein','Kamera näher an die Scheibe oder mehr zoomen – Ziel: Doppelring füllt das gestrichelte Feld.');
+      else if(!r.ok&&/ragt/.test(r.why||''))it('bad','Scheibe ragt aus dem Bild','Etwas weiter weg oder Handy so drehen, dass die ganze Scheibe drin ist.');
+      else it('ok','Größe & Lage ok');
+      if(g.ratio<.45)it('bad','Blickwinkel zu flach','Kamera weiter vor die Scheibe drehen (Scheibe wirkt zu schmal).');
+      else it('ok','Blickwinkel ok',g.ratio<.65?'Recht schräg – funktioniert, frontaler ist genauer.':'');
+      if(Math.abs(g.ang)>15)it('bad','Bild verdreht ('+Math.round(g.ang)+'°)','Handy gerade einklemmen, die 20 muss oben sein.');
+      if(r.ok)it(alGood>=2?'ok':'wait',alGood>=2?'Scheibe sicher erkannt – „Übernehmen“':'Scheibe erkannt – Bild ruhig halten …','Erkennungsgüte '+Math.round(r.score*100)+' %');
+      else it('bad','Erkennung unsicher (Güte '+Math.round((r.score||0)*100)+' %)','Licht verbessern, Bildausschnitt anpassen.');
+    }
+  }
+  $('alList').innerHTML=items.join('');
+  $('alOk').disabled=!(r&&r.ok&&alGood>=2);
+}
+function alDraw(){
+  if(!alOn)return;
+  const dpr=window.devicePixelRatio||1,w=Math.round(alC.clientWidth*dpr),h=Math.round(alC.clientHeight*dpr);
+  if(alC.width!==w||alC.height!==h){alC.width=w;alC.height=h}
+  const vw=video.videoWidth||16,vh=video.videoHeight||9,k=Math.min(w/vw,h/vh),ox=(w-vw*k)/2,oy=(h-vh*k)/2,dw=vw*k,dh=vh*k;
+  alX.fillStyle='#000';alX.fillRect(0,0,w,h);try{alX.drawImage(video,ox,oy,dw,dh)}catch(e){}
+  const S=alStats,r=alRes;
+  if(alShowCol&&S&&S.cl){const im=new ImageData(S.w,S.h);for(let i=0;i<S.w*S.h;i++){if(S.cl[i]===1){im.data[i*4]=255;im.data[i*4+3]=220}else if(S.cl[i]===2){im.data[i*4+1]=255;im.data[i*4+3]=220}}
+    diagC.width=S.w;diagC.height=S.h;diagC.getContext('2d').putImageData(im,0,0);alX.drawImage(diagC,ox,oy,dw,dh)}
+  // Zielfeld: gestrichelter Kreis (Doppelring) mit 20-Markierung
+  const R=dh*.36,cx=ox+dw/2,cy=oy+dh/2;
+  alX.setLineDash([10*dpr,8*dpr]);alX.lineWidth=2*dpr;alX.strokeStyle='rgba(255,255,255,.75)';alX.beginPath();alX.arc(cx,cy,R,0,7);alX.stroke();alX.setLineDash([]);
+  alX.fillStyle='rgba(255,255,255,.85)';alX.font=`800 ${18*dpr}px "Barlow Condensed",sans-serif`;alX.textAlign='center';alX.fillText('20 ↑',cx,cy-R-10*dpr);
+  // Erkennung einzeichnen
+  if(r&&r.H&&S){const sx=dw/S.w,sy=dh/S.h,P=(x,y)=>{const[u,v]=apH(r.H,x,y);return[ox+u*sx,oy+v*sy]};
+    alX.strokeStyle=r.ok?'#3ddc84':'#ff9d95';alX.lineWidth=2.5*dpr;
+    for(const rr of[15.9,99,107,162,170]){alX.beginPath();for(let a=0;a<=72;a++){const t=a/72*Math.PI*2,[x,y]=P(rr*Math.sin(t),-rr*Math.cos(t));a?alX.lineTo(x,y):alX.moveTo(x,y)}alX.stroke()}
+    const[x20,y20]=P(0,-195);alX.fillStyle=r.ok?'#3ddc84':'#ff9d95';alX.fillText('20',x20,y20)}
+  requestAnimationFrame(alDraw);
+}
+$('alOk').onclick=()=>{const r=alRes;if(!r||!r.ok)return;calib=r.pts;store.set(calibKey(),calib);buildMap();ref=prev=empty=null;calBase=null;stopAlign();hint('Kalibrierung übernommen ✓');setTimeout(()=>hint(''),2500)};
+$('alCol').onclick=()=>{alShowCol=!alShowCol;$('alCol').textContent=alShowCol?'Farben ausblenden':'Farben zeigen'};
+$('alMan').onclick=()=>{stopAlign();startCal()};
+$('alClose').onclick=stopAlign;
+$('calBtn').onclick=startAlign;
 $('calManBtn').onclick=startCal;
 { // Mini-Scheibe: nur die 4 Kalibrierfelder beschriftet
   let g=`<circle r="176" fill="#262626"/><circle r="166" fill="none" stroke="#d4302a" stroke-width="9"/><circle r="103" fill="none" stroke="#1c8f50" stroke-width="8"/><circle r="16" fill="#1c8f50"/><circle r="6" fill="#d4302a"/>`;
