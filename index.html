@@ -567,7 +567,8 @@ function frame(){
   if(!inMask||calibTmp){prev=cur;draw();return}
   if(!ref){ref=cur;empty=cur;prev=cur;if(!calBase)calBase=cur;draw();return}
   const thr=+$('thr').value,ms=+$('minPx').value,mx=+$('maxPx').value;
-  const mot=countDiff(cur,prev,thr);prev=cur;
+  /* Bewegung mit Ausgleich des Bildruckelns (iPhone-Stabilisierung): Verschiebung herausrechnen, 3×3-Toleranz */
+  const mot=diffBinS(cur,prev,thr,bestShift(cur,prev,4)).cnt;prev=cur;
   motHist.push(mot);if(motHist.length>40)motHist.shift();
   const noise=motHist.slice().sort((a,b)=>a-b)[Math.floor(motHist.length*.3)]||0,motThr=Math.max(8,ms*.4,noise*3+6);
   if(mot>motThr){still=0;if(auto&&game)setStatus('Bewegung …','busy')}else still++;
