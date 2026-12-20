@@ -541,29 +541,37 @@ function tipOf(blob){
 /* ---------- Draufsicht: Scheibe in jedem Prüfbild neu erkennen und entzerren ----------
    Vorher/Nachher werden als gerade Draufsicht (256×256, ±200 mm) verglichen.
    Wackeln, Kippen und Zoom des Handys fallen dadurch heraus. */
-const GS=256,GR=200,GM=new Uint8Array(GS*GS);
-for(let y=0;y<GS;y++)for(let x=0;x<GS;x++){const bx=(x+.5)/GS*2*GR-GR,by=(y+.5)/GS*2*GR-GR;if(Math.hypot(bx,by)<=171.5)GM[y*GS+x]=1}
+const GS=256,GR=200,GF=GS/256,GM=new Uint8Array(GS*GS);
+for(let y=0;y<GS;y++)for(let x=0;x<GS;x++){const bx=(x+.5)/GS*2*GR-GR,by=(y+.5)/GS*2*GR-GR;if(Math.hypot(bx,by)<=168.5)GM[y*GS+x]=1}
 /* Stützpunkte für den Feinabgleich (Drehung/Verschiebung) */
 const GP=[];for(let y=2;y<GS-2;y+=3)for(let x=2;x<GS-2;x+=3){const r=Math.hypot(g2mmF(x),g2mmF(y));if(r>20&&r<172)GP.push(y*GS+x)}
 function g2mmF(v){return(v+.5)/GS*2*GR-GR}
 let gExcl=new Uint8Array(GS*GS);
 const GD={W:GS,H:GS,M:GM},g2mm=v=>(v+.5)/GS*2*GR-GR,GM2=new Uint8Array(GS*GS);
-let gRef=null,gEmpty=null,gRefresh=false,lastGBin=null,snapH=null,snapW=0;
+const hiC=document.createElement('canvas'),hiX=hiC.getContext('2d',{willReadFrequently:true});
+let gRef=null,gEmpty=null,gRefresh=false,lastGBin=null,snapH=null,snapW=0,snapLevel=null;
 function boardSnap(){
   const vw=video.videoWidth,vh=video.videoHeight;if(!vw)return null;
   const w=480,h=Math.round(480*vh/vw);acC.width=w;acC.height=h;acX.drawImage(video,0,0,w,h);
   const px=acX.getImageData(0,0,w,h).data;let r=null;
-  try{r=autoCalibPx(px,w,h)}catch(e){r=null}
+  try{r=autoCalibPx(px,w,h,snapLevel)}catch(e){r=null}
+  if(r&&r.ok)snapLevel=r.level;
   let H_=r&&r.ok?r.H:null;const tracked=!!H_;
   if(!H_&&snapH&&snapW===w)H_=snapH;
   if(!H_&&calib)H_=homog(BOARD_PTS,calib.map(([nx,ny])=>[nx*w,ny*h]));
   if(!H_)return null;snapH=H_;snapW=w;
+  const px2=px,W2=w,H2=h,S2=1;
   let g=rectify(H_,px,w,h),Hf=H_;
   /* Feinabgleich auf das Referenzbild: kleine Drehung (±3°) und Verschiebung, dann neu entzerren */
   if(gRef){const T=gridAlign(g,gRef);if(T){const c=Math.cos(-T.phi),s_=Math.sin(-T.phi),
-      Ti=[c,-s_,0,s_,c,0,0,0,1],Tt=[1,0,-T.tx,0,1,-T.ty,0,0,1];Hf=m3(H_,m3(Ti,Tt));g=rectify(Hf,px,w,h);diag.al=(T.phi*180/Math.PI).toFixed(1)+'°'}}
+      k_=1/(T.sc||1),Ti=[c*k_,-s_*k_,0,s_*k_,c*k_,0,0,0,1],Tt=[1,0,-T.tx,0,1,-T.ty,0,0,1];Hf=m3(H_,m3(Ti,Tt));g=rectify(m3([S2,0,0,0,S2,0,0,0,1],Hf),px2,W2,H2);diag.al=(T.phi*180/Math.PI).toFixed(1)+'°'}}
   return{g,H:Hf,w,h,tracked,pts:r&&r.ok?r.pts:null};
 }
+function bullCenter(g){const c=g.c,mm=2*GR/GS,R0=Math.round(14/mm);let n=0,sx=0,sy=0;
+  for(let gy=Math.floor(GS/2-R0);gy<=GS/2+R0;gy++)for(let gx=Math.floor(GS/2-R0);gx<=GS/2+R0;gx++){
+   const bx=g2mm(gx),by=g2mm(gy);if(bx*bx+by*by>196)continue;const q=(gy*GS+gx)*3,r=c[q],gg=c[q+1],b=c[q+2];
+   if((r>gg+35&&r>b+35)||(gg>r+18&&gg>=b)){n++;sx+=bx;sy+=by}}
+  if(n<120*GF*GF)return null;const mx=sx/n,my=sy/n;return Math.hypot(mx,my)>6?null:[mx,my];}
 function rectify(H_,px,w,h){
   const N=GS*GS,g=new Uint8Array(N),c=new Uint8Array(N*3);
   for(let gy=0;gy<GS;gy++){const by=g2mm(gy);for(let gx=0;gx<GS;gx++){const i=gy*GS+gx;if(!GM[i]&&!GM2[i])continue;const bx=g2mm(gx);
@@ -578,7 +586,7 @@ function rectify(H_,px,w,h){
 function gridAlign(cur,ref){
   const smp=(G,x,y)=>{const u=(x+GR)/(2*GR)*GS-.5,v=(y+GR)/(2*GR)*GS-.5,x0=Math.floor(u),y0=Math.floor(v);if(x0<0||y0<0||x0>=GS-1||y0>=GS-1)return -1;
     const fx=u-x0,fy=v-y0,o=y0*GS+x0;return(G[o]*(1-fx)+G[o+1]*fx)*(1-fy)+(G[o+GS]*(1-fx)+G[o+GS+1]*fx)*fy};
-  const cost=(phi,tx,ty)=>{const c=Math.cos(phi),s_=Math.sin(phi);let sum=0,n=0;
+  let SC=1;const cost=(phi,tx,ty)=>{const c=Math.cos(phi)*SC,s_=Math.sin(phi)*SC;let sum=0,n=0;
     for(const i of GP){if(gExcl[i])continue;const x=g2mm(i%GS),y=g2mm((i/GS)|0),X=c*x-s_*y+tx,Y=s_*x+c*y+ty,v=smp(ref,X,Y);if(v<0)continue;sum+=Math.abs(cur[i]-v);n++}
     return n?sum/n:1e9};
   let best={phi:0,tx:0,ty:0},bc=cost(0,0,0);const base=bc;
@@ -586,6 +594,7 @@ function gridAlign(cur,ref){
   for(let tx=-3;tx<=3;tx+=1)for(let ty=-3;ty<=3;ty+=1){const c=cost(best.phi,tx,ty);if(c<bc){bc=c;best={phi:best.phi,tx,ty}}}
   for(let d=-.25;d<=.25;d+=.05){const p=best.phi+d*Math.PI/180,c=cost(p,best.tx,best.ty);if(c<bc){bc=c;best={phi:p,tx:best.tx,ty:best.ty}}}
   for(let dx=-.75;dx<=.75;dx+=.25)for(let dy=-.75;dy<=.75;dy+=.25){const c=cost(best.phi,best.tx+dx,best.ty+dy);if(c<bc){bc=c;best={phi:best.phi,tx:best.tx+dx,ty:best.ty+dy}}}
+  for(const sc of[.985,.99,.995,1.005,1.01,1.015]){SC=sc;const c=cost(best.phi,best.tx,best.ty);if(c<bc){bc=c;best={...best,sc}}}SC=1;
   return bc<base?best:null;
 }
 /* Kalibrierung mitführen, wenn sich die Scheibe im Bild verschoben hat (für Anzeige und Bewegungsmaske) */
@@ -604,7 +613,7 @@ function gridComps(bin){
   const N=GS*GS,seen=new Uint8Array(N),st_=new Int32Array(N),out=[];
   for(let s0=0;s0<N;s0++){if(!bin[s0]||seen[s0])continue;const c=[];let sp=0;st_[sp++]=s0;seen[s0]=1;
     while(sp){const i=st_[--sp];c.push(i);const x=i%GS,y=(i/GS)|0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=GS||Y>=GS)continue;const j=Y*GS+X;if(bin[j]&&!seen[j]){seen[j]=1;st_[sp++]=j}}}
-    if(c.length>=4)out.push(c)}
+    if(c.length>=4*GF)out.push(c)}
   return out;
 }
 /* Spitze aus Flight + Barrel: Flecken entlang der Pfeilrichtung (vom Flight zur Scheibe) zusammenfassen,
@@ -616,11 +625,21 @@ function gridTipMerged(blob,bin){
   for(const c of gridComps(bin)){if(c===blob||c.length<4)continue;if(c.includes(blob[0]))continue;
     let px=0,py=0;for(const i of c){px+=i%GS;py+=(i/GS)|0}px/=c.length;py/=c.length;
     const vx=px-cx,vy=py-cy,al=vx*tx+vy*ty,pe=Math.abs(vx*ty-vy*tx);
-    if(al>0&&al<=55&&pe<=al*tan+6)pts=pts.concat(c)}
+    if(al>0&&al<=55*GF&&pe<=al*tan+6*GF)pts=pts.concat(c)}
   let best=-1e9;for(const i of pts){const p=(i%GS-cx)*tx+(((i/GS)|0)-cy)*ty;if(p>best)best=p}
   let sx=0,sy=0,n=0;for(const i of pts){const x=i%GS,y=(i/GS)|0,p=(x-cx)*tx+(y-cy)*ty;if(p>=best-1.5){sx+=x;sy+=y;n++}}
+  let X=sx/n,Y=sy/n;
+  /* Schatten-Anschluss: der Schatten eines steckenden Pfeils beginnt an der Spitze. Liegt direkt vor dem
+     gefundenen Ende ein zusammenhängendes Schattenband, ist dessen Anfang die eigentliche Spitze
+     (die blanke Spitze hebt sich auf dunklen Feldern oft kaum ab). */
+  diag.ss=0;
+  if(lastShadow){const hist=new Int16Array(24);
+    for(let i=0;i<lastShadow.length;i++){if(!lastShadow[i])continue;const dx=i%GS-X,dy=((i/GS)|0)-Y,dt=dx*tx+dy*ty,pe=Math.abs(dx*ty-dy*tx);
+      if(dt>=-2&&dt<22&&pe<=5)hist[Math.floor(dt+2)]++}
+    for(let b=0;b<=15;b++){if(hist[b]<2)continue;let k=0;for(let j=b;j<Math.min(20,b+5);j++)if(hist[j]>=2)k++;
+      if(k>=4){const st=b-3;if(st>0&&st<=12){X+=tx*st;Y+=ty*st;diag.ss=st}break}}}
   const ex=(+$('tipExt').value||0)/100*best;
-  return[g2mm(sx/n+tx*ex),g2mm(sy/n+ty*ex)];
+  return[g2mm(X+tx*ex),g2mm(Y+ty*ex)];
 }
 function gridTip(blob,cur,ref,thr,bin){
   if($('tipMode').value==='auto'&&bin){const r=gridTipMerged(blob,bin);if(r)return r}
@@ -651,13 +670,23 @@ function gridTip(blob,cur,ref,thr,bin){
   return[g2mm(x),g2mm(y)];
 }
 /* Schmaler Bogen entlang eines Rings am Rand = Wackel-Artefakt, kein Pfeil */
+/* Schatten (Lampe wirft den Pfeil-Schatten auf die Scheibe): Untergrund wird gleichmäßig dunkler,
+   Farbverhältnis bleibt gleich → kein Pfeil. Schwarze Flights (sehr dunkel) und grauer Stahl (anderes Verhältnis) bleiben. */
+let lastShadow=null;
+function dropShadows(bin,cur,ref){
+  const A=cur.c,B=ref.c;let n=0;const sh=lastShadow=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++){if(!bin[i])continue;const q=i*3,b0=B[q]+4,b1=B[q+1]+4,b2=B[q+2]+4;if(b0+b1+b2<90)continue;
+    const k0=(A[q]+4)/b0,k1=(A[q+1]+4)/b1,k2=(A[q+2]+4)/b2,km=(k0+k1+k2)/3;
+    if(km>.3&&km<.92&&Math.abs(k0-km)<.09&&Math.abs(k1-km)<.09&&Math.abs(k2-km)<.09){bin[i]=0;sh[i]=1;n++}}
+  return n;
+}
+/* Bogen entlang eines Rings (über 30° Winkelbreite, schmal in radialer Richtung) = Kalibrier-/Wackel-Artefakt, kein Pfeil */
 function isRingArc(blob){
-  let mx=0,my=0;const n=blob.length;for(const i of blob){mx+=i%GS;my+=(i/GS)|0}mx/=n;my/=n;
-  const bx=g2mm(mx),by=g2mm(my),r=Math.hypot(bx,by);if(r<150)return false;
-  let sxx=0,syy=0,sxy=0;for(const i of blob){const dx=i%GS-mx,dy=((i/GS)|0)-my;sxx+=dx*dx;syy+=dy*dy;sxy+=dx*dy}
-  const tr=sxx+syy,det=sxx*syy-sxy*sxy,l1=tr/2+Math.sqrt(Math.max(0,tr*tr/4-det)),l2=tr/2-Math.sqrt(Math.max(0,tr*tr/4-det));
-  const ang=.5*Math.atan2(2*sxy,sxx-syy),ux=Math.cos(ang),uy=Math.sin(ang),rad=Math.abs(ux*bx/r+uy*by/r);
-  return l1>25*Math.max(l2,.5)&&rad<.4;
+  const bins=new Uint8Array(120);let rmin=1e9,rmax=0;
+  for(const i of blob){const x=g2mm(i%GS),y=g2mm((i/GS)|0),r=Math.hypot(x,y);if(r<rmin)rmin=r;if(r>rmax)rmax=r;bins[Math.floor(((Math.atan2(x,-y)*180/Math.PI+360)%360)/3)]=1}
+  let span=0;for(const b of bins)span+=b;span*=3;
+  /* Pfeile sind kompakt; ein Bogen erstreckt sich über einen großen Winkel bei geringer radialer Breite */
+  return span>30&&(rmax-rmin)<Math.max(14,span*.25);
 }
 function isRemovalG(blob,g){
   if(!gEmpty||gEmpty===gRef)return false;const{bin}=diffBinS(g,gEmpty,+$('thr').value,[0,0],1,false,GD);
@@ -711,29 +740,29 @@ function frame(){
       if(!gRef||gRefresh){gRef=R.g;if(!gEmpty||gRefresh&&!st.turn.length)gEmpty=R.g;gRefresh=false}
       else if(st.turnDone||waitClear){
         setStatus(st.turnDone?(boardClear?'Pfeile gezogen ✓ – bitte bestätigen':'Bitte Aufnahme bestätigen'):'Pfeile ziehen …','busy');
-        if(!boardClear&&(diffBinS(R.g,gEmpty,thr,[0,0],1,false,GD).cnt<Math.max(60,ms*2.5)||still>=150)){
+        if(!boardClear&&(diffBinS(R.g,gEmpty,thr,[0,0],1,false,GD).cnt<Math.max(60,ms*2.5)*GF*GF||still>=150)){
           boardClear=true;gRef=gEmpty=R.g;gExcl=new Uint8Array(GS*GS);if(waitClear){waitClear=false;boardClear=false}
         }
       }else{
         setStatus('Bereit – warte auf Pfeil','ok');
-        let{bin,cnt}=diffBinS(R.g,gRef,thr,[0,0],1,false,GD);for(let i=0;i<bin.length;i++)if(bin[i]&&gExcl[i]){bin[i]=0;cnt--}lastGBin=bin;diag.cnt=cnt;diag.blob=0;
-        diag.why=cnt>mx*2?'Änderung zu groß – Person/Licht?':'';
-        const gMin=Math.max(60,ms*2.5);
-        if(cnt>=gMin&&cnt<=mx*2){
+        let{bin,cnt}=diffBinS(R.g,gRef,thr,[0,0],1,false,GD);for(let i=0;i<bin.length;i++)if(bin[i]&&gExcl[i]){bin[i]=0;cnt--}cnt-=dropShadows(bin,R.g,gRef);lastGBin=bin;diag.cnt=cnt;diag.blob=0;
+        diag.why=cnt>mx*2*GF*GF?'Änderung zu groß – Person/Licht?':'';
+        const gMin=Math.max(60,ms*2.5)*GF*GF;
+        if(cnt>=gMin&&cnt<=mx*2*GF*GF){
           let blob=bestBlob(bin,GD);diag.blob=blob.length;
-          if(blob.length<cnt*.5&&blob.length<Math.max(150,gMin*2.5)){const r2=diffBinS(R.g,gRef,thr*.8,[0,0],1,true,GD);for(let i=0;i<r2.bin.length;i++)if(r2.bin[i]&&gExcl[i]){r2.bin[i]=0;r2.cnt--}const b2=bestBlob(r2.bin,GD);
+          if(blob.length<cnt*.5&&blob.length<Math.max(150*GF*GF,gMin*2.5)){const r2=diffBinS(R.g,gRef,thr*.8,[0,0],1,true,GD);for(let i=0;i<r2.bin.length;i++)if(r2.bin[i]&&gExcl[i]){r2.bin[i]=0;r2.cnt--}r2.cnt-=dropShadows(r2.bin,R.g,gRef);const b2=bestBlob(r2.bin,GD);
             if(b2.length>=gMin&&b2.length>=r2.cnt*.5){bin=r2.bin;cnt=r2.cnt;blob=b2;lastGBin=bin}}
-          const big=blob.length>=Math.max(150,gMin*2.5);
+          const big=blob.length>=Math.max(150*GF*GF,gMin*2.5);
           if(blob.length<cnt*.5&&!big){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='verstreute Änderung – kein Pfeil'}
           else if(blob.length>=gMin&&isRemovalG(blob,R.g)){gRef=R.g;diag.why='gezogener Pfeil erkannt'}
           else if(blob.length>=gMin&&isRingArc(blob)){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='Randbogen (Wackeln) ignoriert'}
           else if(blob.length>=gMin){
             const[bx,by]=gridTip(blob,R.g,gRef,thr,bin),d=scoreAt(bx,by);d.x=bx;d.y=by;
             const[u,v]=apH(R.H,bx,by);d.img=snapAt(u,v,R.w,R.h);gRef=R.g;diag.why='Wurf erkannt: '+lab(d);
-            for(const i of blob){const x=i%GS,y=(i/GS)|0;for(let oy=-6;oy<=6;oy++)for(let ox=-6;ox<=6;ox++){const X=x+ox,Y=y+oy;if(X>=0&&Y>=0&&X<GS&&Y<GS)gExcl[Y*GS+X]=1}}
+            for(const i of blob){const x=i%GS,y=(i/GS)|0;const dl=Math.round(6*GF);for(let oy=-dl;oy<=dl;oy++)for(let ox=-dl;ox<=dl;ox++){const X=x+ox,Y=y+oy;if(X>=0&&Y>=0&&X<GS&&Y<GS)gExcl[Y*GS+X]=1}}
             addDart(d,true);
           }
-        }else if(cnt>mx*2&&still>=30){gRef=R.g;if(!st.turn.length)gEmpty=R.g}
+        }else if(cnt>mx*2*GF*GF&&still>=30){gRef=R.g;if(!st.turn.length)gEmpty=R.g}
       }
     }
   }
@@ -840,9 +869,10 @@ function fitH(pairs){
   return m3(m3(Ti,Hn),Tb);
 }
 /* px: RGBA, w/h: Bildgröße. Ergebnis: {ok, pts:[[nx,ny]x4] für 20/6/3/11, score, H} */
-function autoCalibPx(px,w,h){
+function autoCalibPx(px,w,h,prefLevel){
   const n=w*h,rgb=acPrep(px,n);let best=null;
-  for(let L=0;L<4;L++){const r=acRun(acClassify(rgb,n,L),w,h);r.level=L;if(!best||r.score>best.score)best=r;if(best.ok&&best.score>.7)break}
+  if(prefLevel!=null){const r=acRun(acClassify(rgb,n,prefLevel),w,h);r.level=prefLevel;if(r.ok)return r;best=r}
+  for(let L=0;L<4;L++){if(L===prefLevel)continue;const r=acRun(acClassify(rgb,n,L),w,h);r.level=L;if(!best||r.score>best.score)best=r;if(best.ok&&best.score>.7)break}
   return best;
 }
 function acRun(cls,w,h){
@@ -858,20 +888,24 @@ function acRun(cls,w,h){
   const refine=(cx,cy,M)=>{
   let H=[M[0]/170,M[1]/170,cx,M[2]/170,M[3]/170,cy,0,0,1];
   // 2) Verfeinern: Außenkanten von Doppel- und Triple-Ring suchen und perspektivisch anpassen
-  const edge=(H,R0,th)=>{
+  /* Kante entlang eines Strahls vom Zentrum: outer = farbig→nicht farbig (nach außen), sonst nicht farbig→farbig */
+  const edge=(H,R0,th,win,outer)=>{
     const[c0x,c0y]=apH(H,0,0),[px_,py_]=apH(H,R0*Math.sin(th),-R0*Math.cos(th));
-    const dx=px_-c0x,dy=py_-c0y,L=Math.hypot(dx,dy);if(L<8)return null;
-    let best=null,bd=1e9;const steps=Math.ceil(L*.3);
-    for(let k=-steps;k<=steps;k++){const s=1+k/L,x=c0x+dx*s,y=c0y+dy*s,s2=s+1.5/L;
-      if(at(x,y)&&!at(c0x+dx*s2,c0y+dy*s2)&&!at(c0x+dx*(s+3/L),c0y+dy*(s+3/L))){const dd=Math.abs(k);if(dd<bd){bd=dd;best=[x+dx/L*.5,y+dy/L*.5]}}}
+    const dx=px_-c0x,dy=py_-c0y,L=Math.hypot(dx,dy);if(L<4)return null;
+    let best=null,bd=1e9;const steps=Math.ceil(L*win),st=1.5/L,st2=3/L;
+    for(let k=-steps;k<=steps;k++){const s=1+k/L,x=c0x+dx*s,y=c0y+dy*s;
+      const a0=at(x,y),a1=at(c0x+dx*(s+st),c0y+dy*(s+st)),a2=at(c0x+dx*(s+st2),c0y+dy*(s+st2));
+      if(outer?(a0&&!a1&&!a2):(!a0&&a1&&a2)){const dd=Math.abs(k);if(dd<bd){bd=dd;best=[x+dx/L*.5,y+dy/L*.5]}}}
     return best;
   };
-  for(let it=0;it<10;it++){
-    const Hi=inv3(H),pairs=[];
+  /* erst nur Außenkanten (grob), dann zusätzlich Innenkanten und Bull (fein, korrigiert die Perspektive) */
+  for(let it=0;it<14;it++){
+    const Hi=inv3(H),pairs=[],fine=it>=6,win=fine?.08:.3;
+    const rings=fine?[[170,1],[107,1],[162,0],[99,0],[15.9,1]]:[[170,1],[107,1]];
     for(let k=0;k<180;k++){const th=k*2*Math.PI/180;
-      for(const R0 of[170,107]){const e=edge(H,R0,th);if(!e)continue;
-        const[bx,by]=apH(Hi,e[0],e[1]),r=Math.hypot(bx,by);if(!r||Math.abs(r/R0-1)>.25)continue;
-        pairs.push([bx/r*R0,by/r*R0,e[0],e[1]])}}
+      for(const[R0,outer]of rings){if(R0<20&&k%2)continue;const e=edge(H,R0,th,R0<20?.35:win,outer);if(!e)continue;
+        const[bx,by]=apH(Hi,e[0],e[1]),r=Math.hypot(bx,by);if(!r||Math.abs(r/R0-1)>(fine?(R0<20?.4:.1):.25))continue;
+        const p=[bx/r*R0,by/r*R0,e[0],e[1]];pairs.push(p);if(R0<20){pairs.push(p);pairs.push(p)}}}
     if(pairs.length<60)break;
     const Hn=fitH(pairs);if(!Hn)break;H=Hn;
   }
@@ -886,6 +920,22 @@ function acRun(cls,w,h){
   for(let k=0;k<10;k++){const phi=(bestPhi+36*k)*Math.PI/180,[x,y]=apH(H,170*Math.sin(phi),-170*Math.cos(phi));
     const vx=x-c0x,vy=y-c0y,dot=-vy/Math.hypot(vx,vy);if(dot>bestDot){bestDot=dot;best=phi}}
   const cr=Math.cos(best),sr=Math.sin(best);H=m3(H,[cr,-sr,0,sr,cr,0,0,0,1]);
+  // 3b) Winkel-Feinabgleich: Farbwechsel rot/grün an den 20 Segmentgrenzen von Triple- und Doppelring
+  //     als Fixpunkte (korrigiert die ungleichmäßige Winkelverzerrung bei schrägem Blick)
+  for(let it=0;it<5;it++){
+    const Hi=inv3(H),pairs=[];
+    for(let k=0;k<180;k++){const th=k*2*Math.PI/180;
+      for(const[R0,outer]of[[170,1],[107,1],[162,0],[99,0]]){const e=edge(H,R0,th,.08,outer);if(!e)continue;
+        const[bx,by]=apH(Hi,e[0],e[1]),r=Math.hypot(bx,by);if(!r||Math.abs(r/R0-1)>.1)continue;pairs.push([bx/r*R0,by/r*R0,e[0],e[1]])}}
+    let ang=0;
+    for(const R0 of[103,166])for(let k=0;k<20;k++){const t0=(k*18+9)*Math.PI/180;let prev=null,hit=null,bd=1e9;
+      for(let d=-6;d<=6;d+=.15){const t=t0+d*Math.PI/180,[x,y]=apH(H,R0*Math.sin(t),-R0*Math.cos(t)),c=at(x,y);
+        if(prev!==null&&c&&prev.c&&c!==prev.c&&Math.abs(d)<bd){bd=Math.abs(d);hit=[(x+prev.x)/2,(y+prev.y)/2]}
+        prev={c,x,y}}
+      if(hit){const p=[R0*Math.sin(t0),-R0*Math.cos(t0),hit[0],hit[1]];for(let w=0;w<4;w++)pairs.push(p);ang++}}
+    if(pairs.length<80||ang<16)break;
+    const Hn=fitH(pairs);if(!Hn)break;H=Hn;
+  }
   // 4) Plausibilität: Ringe farbig, Singles nicht
   let okC=0,okB=0,N=0;
   for(let k=0;k<120;k++){const th=k*3*Math.PI/180;N++;
