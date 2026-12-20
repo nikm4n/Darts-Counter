@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dartscounter</title>
+<meta name="claude:search" content="Ein Dart-Zähler mit Foto-Auswertung: Nach jeder Aufnahme fotografiert man die Scheibe und Claude erkennt die Pfeile, danach bestätigt man. Spiele wie 501, Cricket, 121 und Shanghai, mehrere Spieler, Finish-Wege, Average, Checkout-Quote und Sprachansage. Dunkles Design in Dartscheiben-Farben, ähnlich einer Scoring-App.">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#111311;--panel:#1b1f1c;--line:#2e3530;--ink:#f3ead7;--mute:#a9a798;--red:#e0392f;--green:#1f9a5a;--gold:#f2c94c}
@@ -55,7 +56,21 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
 .note{color:var(--mute);font-size:14px;margin:8px 0 0}
 </style>
 <section id="camSec">
-  <h2>Kamera</h2>
+  <div id="photoPanel">
+    <h2>Foto-Auswertung</h2>
+    <div id="phBox"><img id="phPrev" alt="Letztes Foto der Scheibe" hidden><p id="phEmpty">Nach jeder Aufnahme ein Foto der Scheibe machen – Claude erkennt die Pfeile, du bestätigst.</p></div>
+    <p id="phSt" aria-live="polite"></p>
+    <button class="pri phBig" id="photoBtn2">📷 Aufnahme fotografieren</button>
+    <details><summary>Tipps für gute Fotos</summary>
+      <ul class="tips">
+        <li>Erst alle 3 Pfeile werfen, dann fotografieren – vorher die Pfeile der letzten Aufnahme ziehen.</li>
+        <li>Ganze Scheibe mit Zahlenring aufs Bild, möglichst frontal und nah.</li>
+        <li>Gutes Licht, kein Blitz-Spiegeln. Verdeckte Spitzen lieber zusätzlich schräg von der Seite fotografieren.</li>
+        <li>Steckt ein Pfeil auf einer Feldgrenze, prüf den Wert im Bestätigungsfenster.</li>
+      </ul></details>
+  </div>
+  <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+  <h2 class="liveOnly">Kamera</h2>
   <div id="wrap">
     <video id="video" playsinline muted></video>
     <canvas id="ov"></canvas>
@@ -139,7 +154,17 @@ table.rep{width:100%;border-collapse:collapse;font-size:15px}
 .cfd{display:grid;gap:4px;justify-items:center;padding:6px;min-height:56px}
 .cfd img{width:100%;max-width:120px;aspect-ratio:1;border-radius:8px;object-fit:cover}
 .cfd b{font-family:"Barlow Condensed",sans-serif;font-size:26px}
+.cfd.unsure{border-color:var(--gold)}.cfd small{color:var(--gold);font-size:12px}
 .cfOk{width:100%;min-height:56px;font-size:19px}
+body:not(.ai) #photoPanel,body:not(.ai) .aiOnly{display:none!important}
+body.ai #wrap,body.ai #camSec>.row,body.ai #camSec>details,body.ai .liveOnly{display:none!important}
+#phBox{border-radius:12px;overflow:hidden;background:#000;min-height:120px;display:grid;place-items:center}
+#phPrev{width:100%;display:block;max-height:52vh;object-fit:contain}
+#phEmpty{color:var(--mute);padding:18px;text-align:center;margin:0}
+#phSt{min-height:24px;margin:8px 0;font-weight:600}
+#phSt.busy{color:var(--gold)}#phSt.bad{color:#ff9d95}#phSt.ok{color:#8fe0b2}
+.phBig{width:100%;min-height:60px;font-size:19px}
+.tips{padding-left:18px;color:var(--mute);font-size:14px}
 #pad{border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin:10px 0;background:#1f211b}
 .padHead{font-weight:600;color:var(--gold);margin-bottom:8px}
 .mult{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
@@ -174,6 +199,7 @@ table.rep{width:100%;border-collapse:collapse;font-size:15px}
     <div id="roundsL" style="display:none"><label for="rounds" id="roundsLab">Runden</label><input type="number" id="rounds" min="1" max="50" value="10" style="max-width:140px"></div>
     <label for="annStyle">Ansage</label>
     <div class="row"><select id="annStyle" style="width:auto"><option value="action">Action-Held</option><option value="caller">Profi-Caller</option><option value="plain">Schlicht</option><option value="off">Aus</option></select><button id="annTest">Probehören</button></div>
+    <p class="note" id="voiceSt"></p>
     <label for="names">Spieler (einer pro Zeile, max. 8)</label>
     <textarea id="names" rows="4">Niklas
 Spieler 2</textarea>
@@ -213,6 +239,7 @@ Spieler 2</textarea>
       <button id="undoBtn">Rückgängig</button>
       <button class="pri" id="nextBtn">Aufnahme beenden</button>
       <button id="voiceBtn" aria-label="Ansage an/aus">🔊</button>
+      <button class="pri aiOnly" id="photoBtn">📷 Foto auswerten</button>
       <button class="warn" id="newBtn">Neues Spiel</button>
     </div>
     <p class="note">Einen Wurf antippen, um ihn zu korrigieren oder zu löschen. Ein leeres Feld antippen, um einen Wurf nachzutragen.</p>
@@ -1048,8 +1075,22 @@ function pickVoice(){
   const de=voices.filter(v=>/^de/i.test(v.lang));
   return de.find(v=>/male|mann|conrad|stefan|hans|markus|martin|helmut|viktor|killian|daniel|yannick/i.test(v.name)&&!/female/i.test(v.name))||de[0];
 }
-function say(t){try{
-  if(!$('voice').checked||!window.speechSynthesis||!t)return;
+/* Ansage: zuerst die Claude-Stimme (tts), sonst die Gerätestimme */
+let ttsNS=null,ttsTried=false,voiceEngine='';
+(async()=>{try{ttsNS=(await window.claude?.use?.('tts'))||null}catch(e){ttsNS=null}ttsTried=true})();
+function say(t){
+  if(!$('voice').checked||!t)return;
+  if(ttsNS){const st=$('vStyle').value,voice=st==='action'?'rounded':st==='caller'?'glassy':undefined;
+    ttsNS.speak(t,{language:'de',rate:Math.max(.7,Math.min(1.5,+$('vRate').value||1)),...(voice?{voice}:{})}).then(()=>{voiceEngine='Claude-Stimme';showVoice()}).catch(e=>{
+      if(['not_granted','unavailable','upstream_error'].includes(e&&e.code)){ttsNS=null;sayDevice(t)}
+      else if(e&&e.code==='no_gesture'){sayDevice(t)}});
+    return}
+  sayDevice(t);
+}
+function showVoice(){const el=$('voiceSt');if(el)el.textContent=voiceEngine?'Stimme: '+voiceEngine:''}
+function sayDevice(t){try{
+  if(!window.speechSynthesis){voiceEngine='keine Sprachausgabe verfügbar';showVoice();return}
+  voiceEngine='Gerätestimme';showVoice();
   const u=new SpeechSynthesisUtterance(t),v=pickVoice();
   if(v)u.voice=v;u.lang=v?.lang||'de-DE';u.pitch=+$('vPitch').value;u.rate=+$('vRate').value;
   if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(()=>speechSynthesis.speak(u),80)}else speechSynthesis.speak(u);
@@ -1102,6 +1143,95 @@ function addDart(d,fromCam){
   if(!fromCam&&lastCur){ref=lastCur;if(wasDone)empty=lastCur}
   replay();render();
   announce(d,st.turnDone&&!(wasDone&&wasCur===st.cur));
+}
+
+/* ---------- Foto-Auswertung durch Claude ---------- */
+let sampleFn=null;
+(async()=>{try{
+  const s=await window.claude?.use?.('sample');if(!s)return;
+  const lim=await s.limits().catch(()=>null);if(!lim||!lim.images)return;
+  sampleFn=s;document.body.classList.add('ai');
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+}catch(e){}})();
+function phStatus(t,c){const el=$('phSt');el.textContent=t||'';el.className=c||''}
+function openPhoto(){
+  if(!sampleFn){phStatus('Foto-Auswertung ist hier nicht verfügbar.','bad');return}
+  if(!game){phStatus('Bitte zuerst ein Spiel starten.','bad');return}
+  if(st.winner>=0){phStatus('Das Spiel ist beendet.','bad');return}
+  $('photoIn').value='';$('photoIn').click();
+}
+$('photoBtn').onclick=openPhoto;$('photoBtn2').onclick=openPhoto;
+$('photoIn').onchange=()=>{const f=$('photoIn').files&&$('photoIn').files[0];if(f)analyzePhoto(f)};
+async function toJpeg(file,max=1600){
+  let bmp;try{bmp=await createImageBitmap(file)}catch(e){const u=URL.createObjectURL(file);bmp=await new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=u})}
+  const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));return{blob,canvas:c};
+}
+function cropThumb(canvas,x,y){try{const S=Math.round(Math.min(canvas.width,canvas.height)*.22),t=document.createElement('canvas');t.width=t.height=120;
+  const g=t.getContext('2d');g.drawImage(canvas,x*canvas.width-S/2,y*canvas.height-S/2,S,S,0,0,120,120);
+  g.strokeStyle='#f2c94c';g.lineWidth=2;g.beginPath();g.arc(60,60,11,0,7);g.stroke();return t.toDataURL('image/jpeg',.8)}catch(e){return null}}
+const AI_PROMPT=`Du wertest ein Foto einer Steeldart-Scheibe für einen Dart-Zähler aus.
+Die Scheibe ist eine Standard-Scheibe. Reihenfolge der Felder im Uhrzeigersinn, beginnend oben: 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5.
+Ringe von außen nach innen: äußerer schmaler Ring = Doppel (D), großes äußeres Feld = Single (S), innerer schmaler Ring = Triple (T), inneres Feld = Single (S), grüner Ring um die Mitte = Single Bull 25 (SB), roter Punkt in der Mitte = Bull 50 (DB).
+Die Scheibe kann schräg, gedreht oder aus einem Winkel fotografiert sein: orientiere dich an den aufgedruckten Zahlen und den Farben.
+
+Aufgabe: Finde jeden Pfeil, der in der Scheibe steckt (höchstens 3). Entscheidend ist allein die Stelle, an der die SPITZE in die Scheibe eintritt – nicht wo Schaft oder Flight hinzeigen. Liegt die Spitze nahe einem Draht, entscheide sorgfältig, auf welcher Seite sie steckt, und senke dann die confidence. Pfeile, die neben der Scheibe stecken oder herunterhängen, sind "MISS". Erfinde keine Pfeile.
+
+Antworte NUR mit JSON in genau dieser Form:
+{"board_found":true,"darts":[{"segment":20,"ring":"T","x":0.52,"y":0.31,"confidence":0.9,"note":"knapp am Draht zur 1"}],"comment":"kurzer Hinweis oder leer"}
+- segment: 1–20, oder 25 für Bull-Bereiche, oder 0 bei MISS
+- ring: "S", "D", "T", "SB", "DB" oder "MISS"
+- x, y: ungefähre Position der Spitze im Bild (0–1, von links bzw. oben)
+- confidence: 0–1
+Wenn keine Dartscheibe zu sehen ist: {"board_found":false,"darts":[],"comment":"…"}`;
+function aiToDart(o){
+  const ring=String(o&&o.ring||'').toUpperCase(),seg=Math.round(Number(o&&o.segment));
+  if(ring==='MISS')return{n:0,m:0};
+  if(ring==='DB'||ring==='BULL'||(seg===50))return{n:25,m:2};
+  if(ring==='SB'||seg===25)return{n:25,m:1};
+  if(!(seg>=1&&seg<=20))return null;
+  return{n:seg,m:ring==='T'?3:ring==='D'?2:1};
+}
+/* Reihenfolge der Pfeile ist auf dem Foto unbekannt: passt eine Reihenfolge zum Checkout, die nehmen */
+function orderDarts(ds){
+  if(!(game.mode==='x01'||game.mode==='121'))return ds;
+  const rest=restOf(st.ps[st.cur]),dout=game.mode==='121'||game.dout;
+  const perms=a=>a.length<=1?[a]:a.flatMap((x,i)=>perms([...a.slice(0,i),...a.slice(i+1)]).map(p=>[x,...p]));
+  for(const p of perms(ds)){let r=rest,ok=false;
+    for(let i=0;i<p.length;i++){r-=val(p[i]);if(r<0||(dout&&r===1))break;if(r===0){ok=(!dout||p[i].m===2)&&i===p.length-1;break}}
+    if(ok)return p}
+  return ds;
+}
+let phBusy=false;
+async function analyzePhoto(file){
+  if(phBusy)return;phBusy=true;$('photoBtn').disabled=$('photoBtn2').disabled=true;
+  phStatus('Claude wertet das Foto aus … (dauert meist 10–40 Sekunden)','busy');$('info').textContent='Claude wertet das Foto aus …';
+  try{
+    const{blob,canvas}=await toJpeg(file);
+    $('phPrev').src=canvas.toDataURL('image/jpeg',.7);$('phPrev').hidden=false;$('phEmpty').hidden=true;
+    const res=await sampleFn.json(AI_PROMPT,{images:[blob],modelTier:'complex',cache:false});
+    if(!res||res.board_found===false){phStatus('Keine Dartscheibe erkannt'+(res&&res.comment?': '+String(res.comment):'')+'. Bitte neu fotografieren.','bad');$('info').textContent='';return}
+    let darts=(Array.isArray(res.darts)?res.darts:[]).slice(0,3).map(o=>{const d=aiToDart(o);if(!d)return null;
+      const x=Number(o.x),y=Number(o.y);if(x>=0&&x<=1&&y>=0&&y<=1)d.img=cropThumb(canvas,x,y);
+      d.ai=true;d.conf=Math.max(0,Math.min(1,Number(o.confidence)||0));d.note=o.note?String(o.note).slice(0,80):'';return d}).filter(Boolean);
+    const found=darts.filter(d=>d.m>0).length;
+    darts=orderDarts(darts);
+    // aktuelle Aufnahme ersetzen
+    fix=null;const ix=turnIdx().slice().sort((a,b)=>b-a);for(const i of ix)events.splice(i,1);
+    replay();if(st.turnDone&&st.turn.length===0){}
+    for(const d of darts)events.push({t:'d',d});
+    replay();let g=0;while(!st.turnDone&&g++<3){events.push({t:'d',d:{n:0,m:0,ai:true}});replay()}
+    render();
+    const unsure=darts.filter(d=>d.m>0&&d.conf<.6).length;
+    phStatus(`${found} Pfeil${found===1?'':'e'} erkannt`+(found<3?` – ${3-found}× als Miss gewertet`:'')+(unsure?` – ${unsure} unsicher, bitte prüfen`:'')+(res.comment?' · '+String(res.comment).slice(0,120):''),unsure||found<3?'busy':'ok');
+    const sum=st.turn.reduce((a,b)=>a+val(b),0);
+    say(st.turn.map(spoken).join(', ')+'. '+(st.bust?'Überworfen':st.winner>=0?'Game Shot!':sum+' Punkte'));
+  }catch(e){
+    const c=e&&e.code;$('info').textContent='';
+    phStatus(c==='not_granted'?'Foto-Auswertung wurde nicht erlaubt.':c==='rate_limited'?'Gerade zu viele Anfragen – bitte kurz warten und erneut versuchen.':c==='image_rejected'?'Das Foto konnte nicht gelesen werden – bitte neu aufnehmen.':c==='invalid_json'?'Antwort nicht lesbar – bitte noch einmal versuchen.':c==='cancelled'?'':'Auswertung fehlgeschlagen – bitte erneut versuchen.','bad');
+    if(c==='not_granted'||c==='sampling_disabled'||c==='images_unavailable'){document.body.classList.remove('ai');sampleFn=null}
+  }finally{phBusy=false;$('photoBtn').disabled=$('photoBtn2').disabled=false}
 }
 
 /* ---------- Checkout-Vorschlag ---------- */
@@ -1250,7 +1380,7 @@ function render(){
   if(showC){const p=s.ps[s.cur],sum=s.turn.reduce((a,b)=>a+val(b),0);
     $('cfTtl').textContent=p.name+': '+(s.bust?'Überworfen':s.ok?'Checkout!':sum+' Punkte');
     $('cfRest').textContent=(game.mode==='x01'||game.mode==='121')?'Rest '+restOf(p):'';
-    $('cfDarts').innerHTML=s.turn.map((d,k)=>`<button class="cfd" data-k="${k}">${d.img?`<img src="${d.img}" alt="Kontrollbild Wurf ${k+1}">`:''}<b>${lab(d)}</b></button>`).join('');}
+    $('cfDarts').innerHTML=s.turn.map((d,k)=>`<button class="cfd${d.ai&&d.m>0&&d.conf<.6?' unsure':''}" data-k="${k}">${d.img?`<img src="${d.img}" alt="Kontrollbild Wurf ${k+1}">`:''}<b>${lab(d)}</b>${d.ai&&d.m>0&&d.conf<.6?'<small>unsicher</small>':''}</button>`).join('');}
   renderReport(s);
   $('pad').hidden=fix==null;
   if(fix!=null){$('padTtl').textContent=fix==='add'?'Wurf nachtragen':'Wurf korrigieren: '+lab(events[fix].d);$('padDel').style.display=fix==='add'?'none':''}
