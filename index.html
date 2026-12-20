@@ -1310,20 +1310,31 @@ function say(t){
   sayDevice(t);
 }
 function showVoice(){const el=$('voiceSt');if(el)el.textContent=voiceEngine?'Stimme: '+voiceEngine:'';if(/Keine Ausgabe|Fehler|nicht möglich/.test(voiceEngine))hint('Ansage: '+voiceEngine)}
-function sayDevice(t){try{
+/* Gerätestimme mit eigener Warteschlange: iOS bricht Ansagen ab ("canceled"), wenn eine neue startet,
+   bevor die alte fertig ist – deshalb nacheinander abspielen und bei Abbruch einmal wiederholen. */
+const sayQ=[];let sayBusy=false;
+function sayDevice(t){
   if(!window.speechSynthesis){voiceEngine='keine Sprachausgabe verfügbar';showVoice();return}
-  voiceEngine='Gerätestimme';showVoice();
-  const u=new SpeechSynthesisUtterance(t),v=pickVoice();
-  if(v)u.voice=v;u.lang=v?.lang||'de-DE';u.volume=1;
-  u.pitch=Math.max(.5,Math.min(2,+$('vPitch').value||1));u.rate=Math.max(.6,Math.min(1.4,+$('vRate').value||1));
-  /* iOS: kein cancel() vor speak() – das verschluckt die Ansage; nur einen langen Rückstau leeren */
-  if(speechSynthesis.pending&&speechSynthesis.speaking)speechSynthesis.cancel();
-  let started=false;u.onstart=()=>{started=true;voiceEngine='Gerätestimme'+(v?' ('+v.name+')':'');showVoice()};
-  u.onerror=e=>{voiceEngine='Fehler der Sprachausgabe: '+(e.error||'unbekannt');showVoice()};
-  if(speechSynthesis.paused)speechSynthesis.resume();
-  speechSynthesis.speak(u);
-  setTimeout(()=>{if(!started&&!speechSynthesis.speaking){voiceEngine='Keine Ausgabe – Kopfhörer/Bluetooth verbunden? Lautstärke? Ggf. Seite neu laden';showVoice()}},2500);
-}catch(e){voiceEngine='Sprachausgabe nicht möglich';showVoice()}}
+  if(sayQ.length>2)sayQ.splice(0,sayQ.length-1);sayQ.push({t,tries:0});pumpSay();
+}
+function pumpSay(){
+  if(sayBusy||!sayQ.length)return;sayBusy=true;const job=sayQ[0];
+  try{
+    const u=new SpeechSynthesisUtterance(job.t),v=pickVoice();
+    if(v)u.voice=v;u.lang=v?.lang||'de-DE';u.volume=1;
+    u.pitch=Math.max(.5,Math.min(2,+$('vPitch').value||1));u.rate=Math.max(.6,Math.min(1.4,+$('vRate').value||1));
+    let started=false,done=false;
+    const fin=(ok,err)=>{if(done)return;done=true;sayBusy=false;
+      if(!ok&&job.tries<1&&(err==='canceled'||err==='interrupted')){job.tries++;setTimeout(pumpSay,250);return}
+      sayQ.shift();if(!ok&&err&&err!=='canceled'&&err!=='interrupted'){voiceEngine='Fehler der Sprachausgabe: '+err;showVoice()}
+      setTimeout(pumpSay,60)};
+    u.onstart=()=>{started=true;voiceEngine='Gerätestimme'+(v?' ('+v.name+')':'');showVoice()};
+    u.onend=()=>fin(true);u.onerror=e=>fin(false,e&&e.error);
+    if(speechSynthesis.paused)speechSynthesis.resume();
+    speechSynthesis.speak(u);
+    setTimeout(()=>{if(!started&&!done){if(!speechSynthesis.speaking){voiceEngine='Keine Ausgabe – Kopfhörer/Bluetooth verbunden? Lautstärke? Ggf. Seite neu laden';showVoice()}fin(false,'timeout')}},4000);
+  }catch(e){sayBusy=false;sayQ.shift();voiceEngine='Sprachausgabe nicht möglich';showVoice()}
+}
 /* iOS/Safari: Sprachausgabe einmal per Antippen freischalten, sonst bleiben spätere Ansagen stumm */
 let voiceUnlocked=false;
 function unlockVoice(){if(voiceUnlocked||!window.speechSynthesis)return;voiceUnlocked=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
