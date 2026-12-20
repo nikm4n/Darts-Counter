@@ -64,7 +64,8 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
   <div class="row" style="margin-top:10px">
     <button class="pri" id="camBtn">Kamera starten</button>
     <select id="camSel" style="width:auto;max-width:220px"><option value="">Standardkamera</option></select>
-    <button id="calBtn">Kalibrieren</button>
+    <button id="calBtn">Auto-Kalibrieren</button>
+    <button id="calManBtn">Manuell</button>
     <button id="autoBtn">Auto-Erkennung: an</button>
     <button id="refBtn">Referenz neu</button>
   </div>
@@ -74,6 +75,7 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
       <div><label for="thr">Helligkeits-Schwelle: <span id="thrV"></span></label><input type="range" id="thr" min="8" max="70" value="28"></div>
       <div><label for="minPx">Min. Pfeilgröße (Pixel): <span id="minPxV"></span></label><input type="range" id="minPx" min="5" max="200" value="25"></div>
       <div><label for="maxPx">Max. Pfeilgröße (Pixel): <span id="maxPxV"></span></label><input type="range" id="maxPx" min="200" max="5000" step="50" value="1500"></div>
+      <div><label for="tipExt">Zusatz-Verlängerung Spitze: <span id="tipExtV"></span> %</label><input type="range" id="tipExt" min="0" max="40" value="0"></div>
       <div><label for="tipMode">Pfeilspitze finden</label>
         <select id="tipMode"><option value="auto">Automatisch (dünnes Ende)</option><option value="down">Unteres Ende im Bild</option><option value="up">Oberes Ende im Bild</option></select></div>
     </div>
@@ -130,6 +132,14 @@ table.rep{width:100%;border-collapse:collapse;font-size:15px}
 .rep th.w{color:var(--gold)}
 .rep td.b{color:#8fe0b2;font-weight:700}
 .fz{margin:0 0 10px;padding-left:20px}.fz li{margin:4px 0}
+#confirm{border:2px solid var(--green);border-radius:14px;padding:10px 12px;margin:8px 0;background:#132a1b}
+.cfHead{display:flex;justify-content:space-between;gap:8px;font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:800}
+#cfRest{color:var(--gold)}
+.cfDarts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
+.cfd{display:grid;gap:4px;justify-items:center;padding:6px;min-height:56px}
+.cfd img{width:100%;max-width:120px;aspect-ratio:1;border-radius:8px;object-fit:cover}
+.cfd b{font-family:"Barlow Condensed",sans-serif;font-size:26px}
+.cfOk{width:100%;min-height:56px;font-size:19px}
 #pad{border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin:10px 0;background:#1f211b}
 .padHead{font-weight:600;color:var(--gold);margin-bottom:8px}
 .mult{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
@@ -162,6 +172,8 @@ table.rep{width:100%;border-collapse:collapse;font-size:15px}
     <p class="note" id="modeInfo"></p>
     <label class="chk" id="doutL"><input type="checkbox" id="dout" checked> Double Out</label>
     <div id="roundsL" style="display:none"><label for="rounds" id="roundsLab">Runden</label><input type="number" id="rounds" min="1" max="50" value="10" style="max-width:140px"></div>
+    <label for="annStyle">Ansage</label>
+    <div class="row"><select id="annStyle" style="width:auto"><option value="action">Action-Held</option><option value="caller">Profi-Caller</option><option value="plain">Schlicht</option><option value="off">Aus</option></select><button id="annTest">Probehören</button></div>
     <label for="names">Spieler (einer pro Zeile, max. 8)</label>
     <textarea id="names" rows="4">Niklas
 Spieler 2</textarea>
@@ -172,6 +184,12 @@ Spieler 2</textarea>
   <div id="play" hidden>
     <div id="players"></div>
     <div class="turn" id="turn"></div>
+    <div id="confirm" hidden>
+      <div class="cfHead"><span id="cfTtl"></span><span id="cfRest"></span></div>
+      <div class="cfDarts" id="cfDarts"></div>
+      <button class="pri cfOk" id="cfOk">✓ Bestätigen – nächster Spieler</button>
+      <p class="note">Stimmt ein Wurf nicht? Antippen und korrigieren.</p>
+    </div>
     <div id="report"></div>
     <div id="finish" aria-live="polite"></div>
     <div id="info"></div>
@@ -193,7 +211,8 @@ Spieler 2</textarea>
     <div class="row">
       <button id="missBtn">Daneben</button>
       <button id="undoBtn">Rückgängig</button>
-      <button class="pri" id="nextBtn">Weiter</button>
+      <button class="pri" id="nextBtn">Aufnahme beenden</button>
+      <button id="voiceBtn" aria-label="Ansage an/aus">🔊</button>
       <button class="warn" id="newBtn">Neues Spiel</button>
     </div>
     <p class="note">Einen Wurf antippen, um ihn zu korrigieren oder zu löschen. Ein leeres Feld antippen, um einen Wurf nachzutragen.</p>
@@ -269,6 +288,12 @@ header,main{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(1
   #camSec .row{gap:6px}
   #play>.row button{min-height:40px;padding:6px 10px}
   #setup h2{font-size:20px;margin-bottom:4px}
+  #confirm{padding:6px 10px;margin:4px 0}
+  .cfHead{font-size:19px}
+  .cfDarts{margin:4px 0;gap:6px}
+  .cfd{padding:4px;min-height:44px}.cfd img{max-width:64px}.cfd b{font-size:22px}
+  .cfOk{min-height:48px;font-size:17px}
+  #confirm .note{display:none}
   #setup .modes{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px}
   #setup .modes button{min-height:40px;padding:4px 6px;font-size:15px}
   #setup textarea{min-height:0}
@@ -315,10 +340,10 @@ const BOARD_PTS=[[0,-170],[170,0],[0,170],[-170,0]];
 const CAL_FIELDS=[20,6,3,11];
 
 /* ---------- Einstellungen ---------- */
-const SET=['thr','minPx','maxPx','tipMode','voice','dbg','vStyle','vPitch','vRate'];
+const SET=['thr','minPx','maxPx','tipExt','tipMode','voice','dbg','vStyle','vPitch','vRate'];
 SET.forEach(k=>{const e=$(k),v=store.get(k,null);if(v!=null){if(e.type==='checkbox')e.checked=v;else e.value=v}
   e.addEventListener('input',()=>{store.set(k,e.type==='checkbox'?e.checked:e.value);showSet()})});
-function showSet(){['thr','minPx','maxPx','vPitch','vRate'].forEach(k=>$(k+'V').textContent=$(k).value)}
+function showSet(){['thr','minPx','maxPx','tipExt','vPitch','vRate'].forEach(k=>$(k+'V').textContent=$(k).value)}
 showSet();
 
 /* ---------- Kamera ---------- */
@@ -326,7 +351,7 @@ const video=$('video'),ov=$('ov'),octx=ov.getContext('2d');
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 let stream=null,W=320,H=180,timer=null;
 let calib=null,calibTmp=null,Hb=null,Hi=null,inMask=null;
-let ref=null,prev=null,empty=null,lastCur=null,lastBin=null,still=0,auto=true;
+let waitClear=false,boardClear=false,ref=null,prev=null,empty=null,lastCur=null,lastBin=null,still=0,auto=true;
 
 function setStatus(t,c){const s=$('status');s.textContent=t;s.className=c||''}
 function hint(t){$('hint').textContent=t||''}
@@ -347,6 +372,7 @@ async function startCam(){
     video.srcObject=stream;await video.play();
     $('camBtn').textContent='Kamera neu starten';
     listCams();setupDims();wakeOn();
+    setTimeout(()=>{if(!runAutoCal(!!calib)&&!calib)hint('Scheibe nicht automatisch erkannt – Bildausschnitt prüfen und „Auto-Kalibrieren“ tippen, oder „Manuell“.')},1500);
     clearInterval(timer);timer=setInterval(frame,100);
   }catch(e){setStatus('Kamera nicht verfügbar','bad');hint('Fehler: '+e.message+' – Seite in Chrome/Edge öffnen und Kamerazugriff erlauben.')}
 }
@@ -357,7 +383,7 @@ function setupDims(){
   const vw=video.videoWidth||1280,vh=video.videoHeight||720;curDims=vw+'x'+vh;
   $('wrap').style.aspectRatio=vw+'/'+vh;
   W=320;H=Math.round(320*vh/vw);cv.width=W;cv.height=H;
-  calib=store.get(calibKey(),null);buildMap();ref=prev=empty=null;
+  calib=store.get(calibKey(),null);buildMap();ref=prev=empty=null;calBase=null;
   if(!calib){setStatus('Kalibrierung nötig','busy');hint((vw>=vh?'Querformat':'Hochformat')+': Tippe auf „Kalibrieren“ und markiere 4 Punkte am Doppelring.')}
   else{setStatus('Bereit – warte auf Pfeil','ok');hint('')}
 }
@@ -386,7 +412,7 @@ function bestBlob(bin){
     if(!bin[s]||seen[s])continue;
     const blob=[];let sp=0;stack[sp++]=s;seen[s]=1;
     while(sp){const i=stack[--sp];blob.push(i);const x=i%W,y=(i/W)|0;
-      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+      for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
         const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;
         const j=ny*W+nx;if(bin[j]&&!seen[j]){seen[j]=1;stack[sp++]=j}}}
     if(blob.length>best.length)best=blob;
@@ -402,7 +428,7 @@ function tipOf(blob){
   const T=[],S=[];let tmin=1e9,tmax=-1e9;
   for(const i of blob){const dx=i%W-mx,dy=((i/W)|0)-my,t=dx*ux+dy*uy;T.push(t);S.push(-dx*uy+dy*ux);if(t<tmin)tmin=t;if(t>tmax)tmax=t}
   const L=tmax-tmin;
-  if(L<4)return[mx,my];
+  if(L<4)return[mx,my,0,0,L];
   const width=(lo,hi)=>{let a=1e9,b=-1e9;for(let k=0;k<n;k++)if(T[k]>=lo&&T[k]<=hi){a=Math.min(a,S[k]);b=Math.max(b,S[k])}return b-a};
   const wA=width(tmin,tmin+.25*L),wB=width(tmax-.25*L,tmax);
   const yA=my+tmin*uy,yB=my+tmax*uy,mode=$('tipMode').value;
@@ -410,36 +436,72 @@ function tipOf(blob){
   const ext=useA?tmin:tmax,tol=Math.max(1.5,.05*L);
   let sx=0,sy=0,c=0;
   for(let k=0;k<n;k++)if(Math.abs(T[k]-ext)<=tol){sx+=blob[k]%W;sy+=(blob[k]/W)|0;c++}
-  return[sx/c,sy/c];
+  const sg=useA?-1:1;
+  return[sx/c,sy/c,ux*sg,uy*sg,L];
 }
 
+/* Gezogener Pfeil: an der geänderten Stelle sieht das Bild wieder aus wie die leere Scheibe */
+function isRemoval(blob,cur){
+  if(!empty||empty===ref)return false;
+  const sh=bestShift(cur,empty),{bin}=diffBinS(cur,empty,+$('thr').value,sh);
+  let same=0;for(const i of blob)if(!bin[i])same++;
+  return same>blob.length*.7;
+}
+/* Blasse Stahlspitze weiterverfolgen: entlang der Achse, solange sich das Bild noch schwach ändert */
+function traceTip(t,cur,ref,sh,thr){
+  let[x,y,dx,dy,L]=t;if(!dx&&!dy)return[x,y];
+  const low=Math.max(6,thr*.45),max=L*.6,diffAt=(px,py)=>{const X=Math.round(px),Y=Math.round(py),XX=X-sh[0],YY=Y-sh[1];
+    if(X<1||Y<1||X>=W-1||Y>=H-1||XX<1||YY<1||XX>=W-1||YY>=H-1)return 0;let m=255;const v=cur[Y*W+X];
+    for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){const d=Math.abs(v-ref[(YY+oy)*W+XX+ox]);if(d<m)m=d}return m};
+  let best=0,miss=0;
+  for(let s=.5;s<=max;s+=.5){const px=x+dx*s,py=y+dy*s;
+    const hit=diffAt(px,py)>low||diffAt(px-dy,py+dx)>low||diffAt(px+dy,py-dx)>low;
+    if(hit){best=s;miss=0}else if(++miss>3)break}
+  const e=(+$('tipExt').value||0)/100*L;
+  return[x+dx*(best+e),y+dy*(best+e)];
+}
 function frame(){
   if(!stream||video.readyState<2)return;
   if(video.videoWidth&&video.videoWidth+'x'+video.videoHeight!==curDims){setupDims();return}
   cx.drawImage(video,0,0,W,H);
   const im=cx.getImageData(0,0,W,H).data,N=W*H,cur=new Uint8Array(N);
-  for(let i=0,j=0;i<N;i++,j+=4)cur[i]=(im[j]*77+im[j+1]*150+im[j+2]*29)>>8;
-  lastCur=cur;
+  const col=new Uint8Array(N*3);
+  for(let i=0,j=0,k=0;i<N;i++,j+=4,k+=3){cur[i]=(im[j]*77+im[j+1]*150+im[j+2]*29)>>8;col[k]=im[j];col[k+1]=im[j+1];col[k+2]=im[j+2]}
+  cur.c=col;lastCur=cur;
   if(!inMask||calibTmp){prev=cur;draw();return}
-  if(!ref){ref=cur;empty=cur;prev=cur;draw();return}
+  if(!ref){ref=cur;empty=cur;prev=cur;if(!calBase)calBase=cur;draw();return}
   const thr=+$('thr').value,ms=+$('minPx').value,mx=+$('maxPx').value;
   const mot=countDiff(cur,prev,thr);prev=cur;
   if(mot>Math.max(8,ms*.4)){still=0;if(auto&&game)setStatus('Bewegung …','busy')}else still++;
   if(auto&&game&&st.winner<0&&still>=3&&still%3===0){
-    if(st.turnDone){
-      setStatus('Pfeile ziehen …','busy');
-      if(countDiff(cur,empty,thr)<ms){events.push({t:'next'});replay();render();ref=empty=cur}
-      else if(still>=60){/* Licht/Scheibe hat sich verändert: nach 6 s Ruhe trotzdem weiter */events.push({t:'next'});replay();render();ref=empty=cur}
+    if(st.turnDone||waitClear){
+      setStatus(st.turnDone?(boardClear?'Pfeile gezogen ✓ – bitte bestätigen':'Bitte Aufnahme bestätigen'):'Pfeile ziehen …','busy');
+      if(!boardClear){
+        const sh=bestShift(cur,empty);
+        if(diffBinS(cur,empty,thr,sh).cnt<ms||still>=150){
+          boardClear=true;ref=empty=cur;
+          const sc=bestShift(cur,calBase);if(Math.hypot(sc[0],sc[1])>=2||still>=150)runAutoCal(true);
+          if(waitClear){waitClear=false;boardClear=false}
+        }
+      }
     }else{
       setStatus('Bereit – warte auf Pfeil','ok');
-      const{bin,cnt}=diffBin(cur,ref,thr);lastBin=bin;
+      const sh=bestShift(cur,ref);let{bin,cnt}=diffBinS(cur,ref,thr,sh);lastBin=bin;
       if(cnt>=ms&&cnt<=mx){
-        const blob=bestBlob(bin);
-        if(blob.length>=ms*.6){
-          const[tx,ty]=tipOf(blob),[bx,by]=ap(Hb,tx+.5,ty+.5),d=scoreAt(bx,by);
-          d.x=bx;d.y=by;ref=cur;addDart(d,true);
+        let blob=bestBlob(bin);
+        if(blob.length<cnt*.5){/* verstreut: Wackler? Mit größerer Toleranz prüfen, ob darunter ein Pfeil steckt */
+          const r2=diffBinS(cur,ref,thr*.8,sh,1,true),b2=bestBlob(r2.bin);
+          if(b2.length>=ms*.6&&b2.length>=r2.cnt*.5){bin=r2.bin;cnt=r2.cnt;blob=b2;lastBin=bin}
         }
-      }else if(cnt>mx&&still>=30){ref=cur}
+        if(blob.length<cnt*.5){/* verstreute Änderungen = Kamera hat gewackelt, kein Pfeil */
+          ref=cur;if(!st.turn.length){empty=cur;runAutoCal(true)}
+        }else if(blob.length>=ms*.6&&isRemoval(blob,cur)){/* Pfeil wurde gezogen, kein neuer Wurf */
+          ref=cur;
+        }else if(blob.length>=ms*.6){
+          const[tx,ty]=traceTip(tipOf(blob),cur,ref,sh,thr),sc=bestShift(cur,calBase),[bx,by]=ap(Hb,tx-sc[0]+.5,ty-sc[1]+.5),d=scoreAt(bx,by);
+          d.x=bx;d.y=by;d.img=snap(tx,ty);ref=cur;addDart(d,true);
+        }
+      }else if(cnt>mx&&still>=30){ref=cur;if(!st.turn.length){empty=cur;runAutoCal(true)}}
     }
   }
   if($('dbg').checked&&!st?.turnDone){lastBin=diffBin(cur,ref,thr).bin}
@@ -477,6 +539,155 @@ function draw(){
 
 $('camBtn').onclick=startCam;
 $('camSel').onchange=()=>{if(stream)startCam()};
+
+/* ---------- Automatische Kalibrierung: Scheibe an rot/grünen Ringen erkennen ---------- */
+function acClassify(px,n){
+  const c=new Uint8Array(n);
+  for(let i=0,j=0;i<n;i++,j+=4){const r=px[j],g=px[j+1],b=px[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    if(mx-mn<45||mx<55)continue;
+    if(r===mx&&r-Math.max(g,b)>40&&r>g*1.6)c[i]=1;
+    else if(g===mx&&g-Math.max(r,b)>18&&g>r*1.35)c[i]=2}
+  return c;
+}
+/* Farbflächen sammeln; Ringstücke um die größte ringförmige Fläche bilden die Scheibe */
+function acRing(cls,w,h){
+  const lab=new Int32Array(w*h),st=new Int32Array(w*h),comps=[];let id=0;
+  for(let s0=0;s0<w*h;s0++){if(!cls[s0]||lab[s0])continue;id++;let sp=0,n=0,x0=w,x1=0,y0=h,y1=0,sx=0,sy=0;st[sp++]=s0;lab[s0]=id;
+    while(sp){const i=st[--sp],x=i%w,y=(i/w)|0;n++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;const j=Y*w+X;if(cls[j]&&!lab[j]){lab[j]=id;st[sp++]=j}}}
+    const bw=x1-x0+1,bh=y1-y0+1;comps.push({id,n,x0,x1,y0,y1,bw,bh,cx:sx/n,cy:sy/n,fill:n/(bw*bh),ar:Math.min(bw,bh)/Math.max(bw,bh)})}
+  let seed=null;
+  for(const c of comps){const centered=Math.abs(c.cx-(c.x0+c.x1)/2)<c.bw*.15&&Math.abs(c.cy-(c.y0+c.y1)/2)<c.bh*.15;
+    if(c.n>40&&c.fill<.35&&c.ar>.3&&centered&&(!seed||c.bw*c.bh>seed.bw*seed.bh))seed=c}
+  if(!seed)return null;
+  const scx=(seed.x0+seed.x1)/2,scy=(seed.y0+seed.y1)/2,rx=seed.bw*.5*1.75,ry=seed.bh*.5*1.75;
+  const keep=new Uint8Array(id+1);
+  for(const c of comps){const solid=c.fill>.6&&c.n>60;const dx=(c.cx-scx)/rx,dy=(c.cy-scy)/ry;
+    if(!solid&&dx*dx+dy*dy<1&&c.x0>=scx-rx&&c.x1<=scx+rx&&c.y0>=scy-ry&&c.y1<=scy+ry)keep[c.id]=1}
+  return{lab,keep,seed:seed.id};
+}
+const m3=(A,B)=>{const C=new Array(9).fill(0);for(let i=0;i<3;i++)for(let j=0;j<3;j++)for(let k=0;k<3;k++)C[i*3+j]+=A[i*3+k]*B[k*3+j];return C};
+function inv3(m){const[a,b,c,d,e,f,g,h,i]=m,A=e*i-f*h,B=-(d*i-f*g),C=d*h-e*g,D=a*A+b*B+c*C;
+  return[A/D,-(b*i-c*h)/D,(b*f-c*e)/D,B/D,(a*i-c*g)/D,-(a*f-c*d)/D,C/D,-(a*h-b*g)/D,(a*e-b*d)/D]}
+const apH=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+function solveN(A,b){const n=b.length;
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+    [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];if(Math.abs(A[c][c])<1e-12)return null;
+    for(let r=c+1;r<n;r++){const f=A[r][c]/A[c][c];for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}}
+  const x=new Array(n).fill(0);for(let r=n-1;r>=0;r--){let s=b[r];for(let k=r+1;k<n;k++)s-=A[r][k]*x[k];x[r]=s/A[r][r]}return x}
+/* Homographie (Brett-mm -> Bild-px) per Least Squares aus vielen Punktpaaren */
+function fitH(pairs){
+  let mx=0,my=0;for(const p of pairs){mx+=p[2];my+=p[3]}mx/=pairs.length;my/=pairs.length;
+  let sd=0;for(const p of pairs)sd+=Math.hypot(p[2]-mx,p[3]-my);sd=sd/pairs.length||1;
+  const AtA=Array.from({length:8},()=>new Array(8).fill(0)),Atb=new Array(8).fill(0);
+  const add=(row,v)=>{for(let i=0;i<8;i++){if(!row[i])continue;Atb[i]+=row[i]*v;for(let j=0;j<8;j++)AtA[i][j]+=row[i]*row[j]}};
+  for(const[bx,by,ix,iy]of pairs){const x=bx/170,y=by/170,u=(ix-mx)/sd,v=(iy-my)/sd;
+    add([x,y,1,0,0,0,-u*x,-u*y],u);add([0,0,0,x,y,1,-v*x,-v*y],v)}
+  const h=solveN(AtA,Atb);if(!h)return null;
+  const Hn=[...h,1],Ti=[sd,0,mx,0,sd,my,0,0,1],Tb=[1/170,0,0,0,1/170,0,0,0,1];
+  return m3(m3(Ti,Hn),Tb);
+}
+/* px: RGBA, w/h: Bildgröße. Ergebnis: {ok, pts:[[nx,ny]x4] für 20/6/3/11, score, H} */
+function autoCalibPx(px,w,h){
+  const n=w*h,cls=acClassify(px,n);
+  const at=(x,y)=>{x|=0;y|=0;return x<0||y<0||x>=w||y>=h?0:cls[y*w+x]};
+  // 1) Grobe Lage aus Momenten – zwei Varianten, die bessere gewinnt
+  const ring=acRing(cls,w,h);if(!ring)return{ok:false,score:0,pts:null,why:'Doppelring nicht gefunden'};
+  const mom=(sel,k)=>{let cx=0,cy=0,s=0;for(let i=0;i<n;i++)if(sel(i)){cx+=i%w;cy+=(i/w)|0;s++}if(s<30)return null;cx/=s;cy/=s;
+    let a=0,b=0,d=0;for(let i=0;i<n;i++)if(sel(i)){const dx=i%w-cx,dy=((i/w)|0)-cy;a+=dx*dx;b+=dx*dy;d+=dy*dy}
+    a=a/s*2;b=b/s*2;d=d/s*2;const sq=Math.sqrt(a*d-b*b),t=Math.sqrt(a+d+2*sq);
+    return{cx,cy,M:[(a+sq)/t*k,b/t*k,b/t*k,(d+sq)/t*k]}};
+  const inits=[mom(i=>ring.keep[ring.lab[i]],170/141),mom(i=>ring.lab[i]===ring.seed,170/166)].filter(Boolean);
+  const refine=(cx,cy,M)=>{
+  let H=[M[0]/170,M[1]/170,cx,M[2]/170,M[3]/170,cy,0,0,1];
+  // 2) Verfeinern: Außenkanten von Doppel- und Triple-Ring suchen und perspektivisch anpassen
+  const edge=(H,R0,th)=>{
+    const[c0x,c0y]=apH(H,0,0),[px_,py_]=apH(H,R0*Math.sin(th),-R0*Math.cos(th));
+    const dx=px_-c0x,dy=py_-c0y,L=Math.hypot(dx,dy);if(L<8)return null;
+    let best=null,bd=1e9;const steps=Math.ceil(L*.3);
+    for(let k=-steps;k<=steps;k++){const s=1+k/L,x=c0x+dx*s,y=c0y+dy*s,s2=s+1.5/L;
+      if(at(x,y)&&!at(c0x+dx*s2,c0y+dy*s2)&&!at(c0x+dx*(s+3/L),c0y+dy*(s+3/L))){const dd=Math.abs(k);if(dd<bd){bd=dd;best=[x+dx/L*.5,y+dy/L*.5]}}}
+    return best;
+  };
+  for(let it=0;it<10;it++){
+    const Hi=inv3(H),pairs=[];
+    for(let k=0;k<180;k++){const th=k*2*Math.PI/180;
+      for(const R0 of[170,107]){const e=edge(H,R0,th);if(!e)continue;
+        const[bx,by]=apH(Hi,e[0],e[1]),r=Math.hypot(bx,by);if(!r||Math.abs(r/R0-1)>.25)continue;
+        pairs.push([bx/r*R0,by/r*R0,e[0],e[1]])}}
+    if(pairs.length<60)break;
+    const Hn=fitH(pairs);if(!Hn)break;H=Hn;
+  }
+  // 3) Drehung: rot/grün-Wechsel auf dem Triple-Ring -> Lage der Segmente, 20 = oben im Bild
+  const samp=[];for(let k=0;k<720;k++){const th=k/2*Math.PI/180,[x,y]=apH(H,103*Math.sin(th),-103*Math.cos(th)),c=at(x,y);samp.push(c===1?1:c===2?-1:0)}
+  let bestPhi=0,bestS=-1e9,used=samp.filter(v=>v).length;
+  for(let p=0;p<72;p++){const phi=p/2;let s=0;
+    for(let k=0;k<720;k++){if(!samp[k])continue;const a=((k/2-phi+9)%360+360)%360;s+=samp[k]*(Math.floor(a/18)%2===0?1:-1)}
+    if(s>bestS){bestS=s;bestPhi=phi}}
+  const phaseQ=used?bestS/used:0;
+  const[c0x,c0y]=apH(H,0,0);let best=null,bestDot=-2;
+  for(let k=0;k<10;k++){const phi=(bestPhi+36*k)*Math.PI/180,[x,y]=apH(H,170*Math.sin(phi),-170*Math.cos(phi));
+    const vx=x-c0x,vy=y-c0y,dot=-vy/Math.hypot(vx,vy);if(dot>bestDot){bestDot=dot;best=phi}}
+  const cr=Math.cos(best),sr=Math.sin(best);H=m3(H,[cr,-sr,0,sr,cr,0,0,0,1]);
+  // 4) Plausibilität: Ringe farbig, Singles nicht
+  let okC=0,okB=0,N=0;
+  for(let k=0;k<120;k++){const th=k*3*Math.PI/180;N++;
+    const P=r=>apH(H,r*Math.sin(th),-r*Math.cos(th));
+    if(at(...P(166))&&at(...P(103)))okC++;if(!at(...P(60))&&!at(...P(135)))okB++}
+  const score=Math.min(okC/N,okB/N,phaseQ);
+  const pts=[[0,-170],[170,0],[0,170],[-170,0]].map(([x,y])=>{const[u,v]=apH(H,x,y);return[u/w,v/h]});
+  const inFrame=pts.every(([u,v])=>u>-.05&&u<1.05&&v>-.05&&v<1.05);
+  return{ok:score>.55&&inFrame,score,pts,H,why:score>.55?(inFrame?'':'Scheibe ragt aus dem Bild'):'Scheibe nicht sicher erkannt'};
+  };
+  let bestR=null;
+  for(const I of inits){const r=refine(I.cx,I.cy,I.M);if(!bestR||r.score>bestR.score)bestR=r}
+  return bestR||{ok:false,score:0,pts:null,why:'Scheibe nicht erkannt'};
+}
+const acC=document.createElement('canvas'),acX=acC.getContext('2d',{willReadFrequently:true});
+let calBase=null;
+function runAutoCal(silent){
+  if(!stream||video.readyState<2||!video.videoWidth)return false;
+  const vw=video.videoWidth,vh=video.videoHeight,w=640,h=Math.round(640*vh/vw);acC.width=w;acC.height=h;
+  acX.drawImage(video,0,0,w,h);let r;
+  try{r=autoCalibPx(acX.getImageData(0,0,w,h).data,w,h)}catch(e){r={ok:false,why:e.message}}
+  if(r.ok){calib=r.pts;store.set(calibKey(),calib);buildMap();ref=prev=empty=null;calBase=null;
+    if(!silent){hint('Scheibe automatisch erkannt ✓');setTimeout(()=>hint(''),2500);setStatus('Bereit – warte auf Pfeil','ok')}
+    return true}
+  if(!silent){hint('Scheibe nicht erkannt ('+r.why+'). Ganze Scheibe ins Bild, gleichmäßiges Licht – oder „Manuell“ kalibrieren.');if(!calib)setStatus('Kalibrierung nötig','busy')}
+  return false;
+}
+/* Wackel-Ausgleich: Verschiebung zwischen zwei Bildern (±4 px) */
+function bestShift(a,b,R=4){
+  if(!a||!b||!inMask)return[0,0];let best=[0,0],bs=1e18;
+  for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){let s=0;
+    for(let y=R;y<H-R;y+=3){const o=y*W;for(let x=R;x<W-R;x+=3){const i=o+x;if(inMask[i])s+=Math.abs(a[i]-b[i-dy*W-dx])}}
+    if(s<bs){bs=s;best=[dx,dy]}}
+  return best;
+}
+function diffBinS(a,b,thr,[dx,dy],t=1,range=false){
+  /* Farbvergleich gegen die Nachbarschaft im Referenzbild:
+     normal = kleinster Abstand zu einem Nachbarn, range = Abstand zum Wertebereich der Nachbarn.
+     Restverschiebungen unter 1 px erzeugen so keine Differenz, farbige Flights fallen trotzdem auf. */
+  const N=W*H,bin=new Uint8Array(N),A=a.c,B=b.c;let cnt=0;
+  for(let y=t;y<H-t;y++){const yy=y-dy;if(yy<t||yy>=H-t)continue;for(let x=t;x<W-t;x++){const xx=x-dx;if(xx<t||xx>=W-t)continue;const i=y*W+x;
+    if(!inMask[i])continue;let m=255;
+    if(A&&B){const r=A[i*3],g=A[i*3+1],bl=A[i*3+2];
+      if(range){let r0=255,r1=0,g0=255,g1=0,b0=255,b1=0;
+        for(let oy=-t;oy<=t;oy++)for(let ox=-t;ox<=t;ox++){const q=((yy+oy)*W+xx+ox)*3,R_=B[q],G_=B[q+1],Bb=B[q+2];
+          if(R_<r0)r0=R_;if(R_>r1)r1=R_;if(G_<g0)g0=G_;if(G_>g1)g1=G_;if(Bb<b0)b0=Bb;if(Bb>b1)b1=Bb}
+        const o=v=>0;m=Math.max(r>r1?r-r1:r<r0?r0-r:0,g>g1?g-g1:g<g0?g0-g:0,bl>b1?bl-b1:bl<b0?b0-bl:0);
+      }else{
+        for(let oy=-t;oy<=t&&m>thr;oy++)for(let ox=-t;ox<=t;ox++){const q=((yy+oy)*W+xx+ox)*3,d=Math.max(Math.abs(r-B[q]),Math.abs(g-B[q+1]),Math.abs(bl-B[q+2]));if(d<m)m=d}
+      }
+    }else{const v=a[i];
+      for(let oy=-t;oy<=t&&m>thr;oy++){const o=(yy+oy)*W+xx;for(let ox=-t;ox<=t;ox++){const d=Math.abs(v-b[o+ox]);if(d<m)m=d}}}
+    if(m>thr){bin[i]=1;cnt++}}}
+  return{bin,cnt};
+}
+const snC=document.createElement('canvas');snC.width=snC.height=120;const snX=snC.getContext('2d');
+function snap(tx,ty){try{const vw=video.videoWidth,vh=video.videoHeight,X=tx/W*vw,Y=ty/H*vh,S=vw*.14;
+  snX.drawImage(video,X-S/2,Y-S/2,S,S,0,0,120,120);snX.strokeStyle='#f2c94c';snX.lineWidth=2;snX.beginPath();snX.arc(60,60,10,0,7);snX.stroke();
+  return snC.toDataURL('image/jpeg',.75)}catch(e){return null}}
 
 /* ---------- Kalibrierung (Vollbild mit Lupe) ---------- */
 const calC=$('calC'),cctx=calC.getContext('2d'),lp=$('loupe'),lctx=lp.getContext('2d');
@@ -536,9 +747,10 @@ calC.addEventListener('pointercancel',()=>{drag=null});
 $('calBack').onclick=()=>{calPts.pop();calUI()};
 $('calRedo').onclick=()=>{calPts.length=0;calUI()};
 $('calCancel').onclick=closeCal;
-$('calOk').onclick=()=>{calib=calPts.slice();store.set(calibKey(),calib);buildMap();ref=prev=empty=null;closeCal();
+$('calOk').onclick=()=>{calib=calPts.slice();store.set(calibKey(),calib);buildMap();ref=prev=empty=null;calBase=null;closeCal();
   hint('Kalibrierung gespeichert.');setTimeout(()=>hint(''),3000)};
-$('calBtn').onclick=startCal;
+$('calBtn').onclick=()=>{if(!stream){hint('Zuerst die Kamera starten.');return}hint('Suche Scheibe …');setTimeout(()=>runAutoCal(false),50)};
+$('calManBtn').onclick=startCal;
 { // Mini-Scheibe: nur die 4 Kalibrierfelder beschriftet
   let g=`<circle r="176" fill="#262626"/><circle r="166" fill="none" stroke="#d4302a" stroke-width="9"/><circle r="103" fill="none" stroke="#1c8f50" stroke-width="8"/><circle r="16" fill="#1c8f50"/><circle r="6" fill="#d4302a"/>`;
   for(let i=0;i<20;i++){const t=(i*18+9)*Math.PI/180;g+=`<line x1="${(16*Math.sin(t)).toFixed(1)}" y1="${(-16*Math.cos(t)).toFixed(1)}" x2="${(170*Math.sin(t)).toFixed(1)}" y2="${(-170*Math.cos(t)).toFixed(1)}" stroke="#3a3a3a" stroke-width="2"/>`}
@@ -688,14 +900,25 @@ $('vName').onchange=()=>store.set('vName',$('vName').value);
 function pickVoice(){
   const n=$('vName').value;if(n)return voices.find(v=>v.name===n);
   const de=voices.filter(v=>/^de/i.test(v.lang));
-  return de.find(v=>/male|mann|conrad|stefan|hans|markus|killian|daniel|yannick/i.test(v.name)&&!/female/i.test(v.name))||de[0];
+  return de.find(v=>/male|mann|conrad|stefan|hans|markus|martin|helmut|viktor|killian|daniel|yannick/i.test(v.name)&&!/female/i.test(v.name))||de[0];
 }
 function say(t){try{
   if(!$('voice').checked||!window.speechSynthesis||!t)return;
   const u=new SpeechSynthesisUtterance(t),v=pickVoice();
   if(v)u.voice=v;u.lang=v?.lang||'de-DE';u.pitch=+$('vPitch').value;u.rate=+$('vRate').value;
-  speechSynthesis.cancel();speechSynthesis.speak(u);
+  if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(()=>speechSynthesis.speak(u),80)}else speechSynthesis.speak(u);
 }catch(e){}}
+/* iOS/Safari: Sprachausgabe einmal per Antippen freischalten, sonst bleiben spätere Ansagen stumm */
+let voiceUnlocked=false;
+function unlockVoice(){if(voiceUnlocked||!window.speechSynthesis)return;voiceUnlocked=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+addEventListener('pointerdown',unlockVoice,{capture:true});addEventListener('keydown',unlockVoice,{capture:true});
+function syncVoiceUI(){const v=$('voice').checked?$('vStyle').value:'off';$('annStyle').value=v;$('voiceBtn').textContent=v==='off'?'🔇':'🔊'}
+$('annStyle').onchange=()=>{const v=$('annStyle').value;if(v==='off'){$('voice').checked=false}else{$('voice').checked=true;$('vStyle').value=v}
+  store.set('voice',$('voice').checked);store.set('vStyle',$('vStyle').value);syncVoiceUI()};
+$('annTest').onclick=()=>{unlockVoice();$('vTest').click()};
+$('voiceBtn').onclick=()=>{$('voice').checked=!$('voice').checked;store.set('voice',$('voice').checked);syncVoiceUI();if($('voice').checked)say('Ansage an')};
+['voice','vStyle'].forEach(k=>$(k).addEventListener('input',syncVoiceUI));
+syncVoiceUI();
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const ACTION={
   dart:d=>d.m===0?pick(['Daneben. Konzentration!','Verfehlt. Noch mal.','Das war nix.']):d.n===25&&d.m===2?pick(['Bull. Mitten ins Ziel.','Volltreffer. Bull.']):spoken(d)+(d.m===3&&d.n>=19?'. Stark.':'.'),
@@ -711,25 +934,25 @@ function announce(d,ended){
   const style=$('vStyle').value,x01=['x01','121','highscore'].includes(game.mode);
   const sum=st.turn.reduce((a,b)=>a+val(b),0),rest=restOf(st.ps[st.cur]);
   if(st.ok)return say(style==='action'?'Checkout! '+pick(['Mission erfüllt.','Sauber erledigt.'])+' Neues Ziel '+st.ps[st.cur].target:style==='caller'?'Game shot!':'Checkout geschafft');
-  if(st.winner>=0)return say(style==='action'?ACTION.win(st.ps[st.winner].name):style==='caller'?'Game shot, and the leg! '+st.ps[st.winner].name:'Gewonnen: '+st.ps[st.winner].name);
-  if(st.bust)return say(style==='action'?ACTION.bust():style==='caller'?'No score!':'Überworfen');
-  if(!ended)return say(style==='action'?ACTION.dart(d):style==='caller'?'':spoken(d));
+  if(st.winner>=0)return say(style==='action'?ACTION.win(st.ps[st.winner].name):style==='caller'?'Game Shot und das Leg! '+st.ps[st.winner].name:'Gewonnen: '+st.ps[st.winner].name);
+  if(st.bust)return say(style==='action'?ACTION.bust():style==='caller'?'Kein Score!':'Überworfen');
+  if(!ended)return say(style==='action'?ACTION.dart(d):spoken(d));
   if(!x01)return say(style==='action'?ACTION.dart(d):spoken(d));
   let t;
-  if(style==='caller')t=sum===180?'One hundred and eighty!':String(sum);
+  if(style==='caller')t=spoken(d)+'. '+(sum===180?'Hundertachtzig!':String(sum));
   else if(style==='action')t=sum===180?ACTION.t180():sum>=100?ACTION.high(sum):sum<26?ACTION.low(sum):ACTION.mid(sum);
   else t=spoken(d)+'. '+sum;
-  if((game.mode==='x01'&&game.dout||game.mode==='121')&&rest<=170)t+=' '+(style==='caller'?'You require '+rest:ACTION.need(rest));
+  if((game.mode==='x01'&&game.dout||game.mode==='121')&&rest<=170)t+=' '+(style==='caller'?'Du brauchst '+rest:ACTION.need(rest));
   say(t);
 }
-$('vTest').onclick=()=>{const s=$('vStyle').value;say(s==='action'?ACTION.t180():s==='caller'?'One hundred and eighty!':'Triple 20. 180')};
+$('vTest').onclick=()=>{unlockVoice();const s=$('vStyle').value;say(s==='action'?'Triple 20. '+ACTION.t180():s==='caller'?'Triple 20. Hundertachtzig!':'Triple 20. 180')};
 
 function addDart(d,fromCam){
   if(!game||st.winner>=0&&fix==null)return;
   const wasDone=st.turnDone,wasCur=st.cur;
-  if(typeof fix==='number'){events[fix].d=d;fix=null}
-  else if(fix==='add'){fix=null;if(st.turnDone)events.push({t:'next'});events.push({t:'d',d})}
-  else{if(st.turnDone)events.push({t:'next'});events.push({t:'d',d})}
+  if(typeof fix!=='number'&&st.turnDone){fix=null;render();$('info').textContent='Bitte zuerst die Aufnahme bestätigen.';return}
+  if(typeof fix==='number'){if(!d.img&&events[fix].d.img&&d.n===events[fix].d.n)d.img=events[fix].d.img;events[fix].d=d;fix=null}
+  else{fix=null;events.push({t:'d',d})}
   if(!fromCam&&lastCur){ref=lastCur;if(wasDone)empty=lastCur}
   replay();render();
   announce(d,st.turnDone&&!(wasDone&&wasCur===st.cur));
@@ -874,9 +1097,14 @@ function render(){
   if(s.winner>=0)info='🏆 '+esc(s.ps[s.winner].name)+(s.shanghai?' – Shanghai!':' gewinnt!');
   else if(s.ok)info='Checkout geschafft! Neues Ziel: '+fp.target;
   else if(fix!=null)info='';
-  else if(s.bust)info='Überworfen – '+(stream&&auto?'Pfeile ziehen':'„Weiter“ drücken');
-  else if(s.turnDone)info=stream&&auto?'Pfeile ziehen – geht automatisch weiter':'Aufnahme voll – „Weiter“ drücken oder nächsten Pfeil eintippen';
   $('info').innerHTML=info;
+  const showC=s.turnDone&&s.winner<0&&fix==null,wasHidden=$('confirm').hidden;$('confirm').hidden=!showC;
+  if(showC&&wasHidden)requestAnimationFrame(()=>{try{$('confirm').scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}});
+  $('nextBtn').textContent=s.turnDone?'Bestätigen':'Aufnahme beenden';
+  if(showC){const p=s.ps[s.cur],sum=s.turn.reduce((a,b)=>a+val(b),0);
+    $('cfTtl').textContent=p.name+': '+(s.bust?'Überworfen':s.ok?'Checkout!':sum+' Punkte');
+    $('cfRest').textContent=(game.mode==='x01'||game.mode==='121')?'Rest '+restOf(p):'';
+    $('cfDarts').innerHTML=s.turn.map((d,k)=>`<button class="cfd" data-k="${k}">${d.img?`<img src="${d.img}" alt="Kontrollbild Wurf ${k+1}">`:''}<b>${lab(d)}</b></button>`).join('');}
   renderReport(s);
   $('pad').hidden=fix==null;
   if(fix!=null){$('padTtl').textContent=fix==='add'?'Wurf nachtragen':'Wurf korrigieren: '+lab(events[fix].d);$('padDel').style.display=fix==='add'?'none':''}
@@ -887,7 +1115,13 @@ function render(){
 }
 $('turn').onclick=e=>{const b=e.target.closest('.slot');if(!b||b.disabled)return;const ix=turnIdx(),i=ix[+b.dataset.k];if(i==null){fix=fix==='add'?null:'add';render();return}openFix(i)};
 $('undoBtn').onclick=()=>{if(typeof fix==='number'){fix=null;render();return}fix=null;events.pop();replay();render();if(lastCur)ref=lastCur};
-$('nextBtn').onclick=()=>{if(!game||st.winner>=0)return;fix=null;events.push({t:'next'});replay();render();if(lastCur)ref=empty=lastCur};
+function confirmTurn(){if(!game||st.winner>=0||!st.turnDone)return;fix=null;events.push({t:'next'});replay();render();
+  waitClear=!!stream&&auto&&!boardClear;boardClear=false;if(!stream&&lastCur)ref=empty=lastCur;say(nextCall())}
+function nextCall(){const p=st.ps[st.cur];const v=$('vStyle').value;return v==='off'?'':(v==='caller'?p.name+', du bist dran':v==='action'?p.name+'. Deine Mission.':p.name)}
+$('cfOk').onclick=confirmTurn;
+$('cfDarts').onclick=e=>{const b=e.target.closest('.cfd');if(b)openFix(turnIdx()[+b.dataset.k])};
+$('nextBtn').onclick=()=>{if(!game||st.winner>=0)return;if(st.turnDone){confirmTurn();return}
+  fix=null;let g=0;while(!st.turnDone&&g++<9){events.push({t:'d',d:{n:0,m:0}});replay()}render();if(lastCur)ref=lastCur};
 $('missBtn').onclick=()=>addDart({n:0,m:0},false);
 $('newBtn').onclick=()=>{game=null;render()};
 
