@@ -45,7 +45,7 @@ h2{font-size:22px;margin-bottom:10px}
 #wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
 #video{width:100%;height:100%;object-fit:fill;display:block}
 #ov{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
-#hint{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);padding:8px 12px;border-radius:10px;font-size:15px}
+#hint{pointer-events:none;position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);padding:8px 12px;border-radius:10px;font-size:15px}
 #hint:empty{display:none}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;color:var(--mute);min-height:32px}
@@ -59,7 +59,7 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
   <div id="wrap">
     <video id="video" playsinline muted></video>
     <canvas id="ov"></canvas>
-    <div id="hint">Kamera starten, dann einmal kalibrieren.</div>
+    <div id="hint">Kamera starten, dann einmal „Kalibrieren“ tippen.</div>
   </div>
   <div class="row" style="margin-top:10px">
     <button class="pri" id="camBtn">Kamera starten</button>
@@ -206,6 +206,40 @@ Spieler 2</textarea>
 </main>
 
 <style>
+#cal{position:fixed;inset:0;z-index:50;background:#000;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#cal[hidden]{display:none}
+#calC{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#loupe{position:absolute;width:150px;height:150px;border-radius:50%;border:3px solid var(--gold);pointer-events:none;box-shadow:0 4px 20px rgba(0,0,0,.6)}
+#calPanel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;padding:10px max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));background:var(--panel);border-top:1px solid var(--line)}
+#calSvg{width:110px;height:110px}
+#calSvg .cd{fill:#555;stroke:#111;stroke-width:2}#calSvg .cd.ok{fill:#1f9a5a}#calSvg .cd.now{fill:#f2c94c;stroke:#fff;stroke-width:3}
+#calTtl{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:800;color:var(--gold)}
+#calTxt{margin:2px 0 8px;font-size:15px}#calTxt .sm{color:var(--mute);font-size:13px}
+@media (orientation:landscape) and (max-height:560px){
+  #cal{grid-template-rows:none;grid-template-columns:minmax(0,1fr) 300px}
+  #calPanel{grid-template-columns:minmax(0,1fr);align-content:start;border-top:0;border-left:1px solid var(--line);overflow-y:auto;padding-top:max(10px,env(safe-area-inset-top))}
+  #calSvg{width:130px;height:130px}
+}
+</style>
+<div id="cal" hidden>
+  <canvas id="calC"></canvas>
+  <canvas id="loupe" hidden></canvas>
+  <div id="calPanel">
+    <svg id="calSvg" viewBox="-225 -225 450 450" aria-hidden="true"></svg>
+    <div>
+      <div id="calTtl"></div>
+      <p id="calTxt"></p>
+      <div class="row">
+        <button class="pri" id="calOk" hidden>Passt – speichern</button>
+        <button id="calRedo" hidden>Neu setzen</button>
+        <button id="calBack">Punkt zurück</button>
+        <button id="calCancel">Abbrechen</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
 /* Handy quer (z. B. in der Halterung): Kamera links, Spiel rechts, kein Seiten-Scrollen */
 header,main{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}
 @media (orientation:landscape) and (max-height:560px){
@@ -278,7 +312,7 @@ function homog(s,d){
 }
 const ap=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
 const BOARD_PTS=[[0,-170],[170,0],[0,170],[-170,0]];
-const CAL_TXT=['1/4: Tippe auf die äußere Kante des Doppelrings mittig über der 20','2/4: … mittig an der 6 (rechts)','3/4: … mittig an der 3 (unten)','4/4: … mittig an der 11 (links)'];
+const CAL_FIELDS=[20,6,3,11];
 
 /* ---------- Einstellungen ---------- */
 const SET=['thr','minPx','maxPx','tipMode','voice','dbg','vStyle','vPitch','vRate'];
@@ -441,18 +475,79 @@ function draw(){
     octx.fillStyle='#fff';octx.font=`${14*dpr}px Barlow,sans-serif`;octx.fillText(lab(d),x+8*dpr,y-8*dpr)})}
 }
 
-ov.addEventListener('click',e=>{
-  if(!calibTmp)return;
-  const r=ov.getBoundingClientRect();
-  calibTmp.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
-  if(calibTmp.length<4){hint(CAL_TXT[calibTmp.length]);draw();return}
-  calib=calibTmp;calibTmp=null;store.set(calibKey(),calib);buildMap();ref=prev=empty=null;
-  hint('Kalibriert. Die gelben Ringe sollten auf der Scheibe liegen – sonst neu kalibrieren.');
-  setStatus('Bereit – warte auf Pfeil','ok');setTimeout(()=>hint(''),5000);
-});
 $('camBtn').onclick=startCam;
 $('camSel').onchange=()=>{if(stream)startCam()};
-$('calBtn').onclick=()=>{if(!stream){hint('Zuerst die Kamera starten.');return}calibTmp=[];hint(CAL_TXT[0]);setStatus('Kalibrierung …','busy')};
+
+/* ---------- Kalibrierung (Vollbild mit Lupe) ---------- */
+const calC=$('calC'),cctx=calC.getContext('2d'),lp=$('loupe'),lctx=lp.getContext('2d');
+let calPts=[],calRaf=0,drag=null,vr={x:0,y:0,w:1,h:1};
+function startCal(){
+  if(!stream){hint('Zuerst die Kamera starten.');return}
+  calPts=[];calibTmp=calPts;drag=null;$('cal').hidden=false;document.body.style.overflow='hidden';
+  setStatus('Kalibrierung …','busy');calUI();cancelAnimationFrame(calRaf);calLoop();
+}
+function closeCal(){$('cal').hidden=true;document.body.style.overflow='';cancelAnimationFrame(calRaf);calibTmp=null;lp.hidden=true;
+  setStatus(calib?'Bereit – warte auf Pfeil':'Kalibrierung nötig',calib?'ok':'busy')}
+function calUI(){
+  const n=calPts.length,done=n>=4;
+  $('calTtl').textContent=done?'Prüfen':`Punkt ${n+1} von 4: Feld ${CAL_FIELDS[n]}`;
+  $('calTxt').innerHTML=done
+    ?'Liegen die gelben Ringe genau auf Doppel, Triple und Bull deiner Scheibe? Dann speichern – sonst neu setzen.'
+    :`Tippe auf die <b>Außenkante des Doppelrings</b> (der äußere, schmale rot/grüne Ring) – genau <b>in der Mitte des Felds ${CAL_FIELDS[n]}</b>.<br><span class="sm">Nicht auf die Zahl oder den schwarzen Rand. Finger gedrückt halten und schieben: Die Lupe zeigt die Stelle, Loslassen setzt den Punkt.</span>`;
+  $('calBack').disabled=n===0;$('calOk').hidden=!done;$('calRedo').hidden=!done;
+  $('calSvg').querySelectorAll('.cd').forEach((c,i)=>c.setAttribute('class','cd '+(i<n?'ok':i===n?'now':'')));
+}
+function toN(cx,cy){return[(cx-vr.x)/vr.w,(cy-vr.y)/vr.h]}
+function calLoop(){
+  const dpr=window.devicePixelRatio||1,w=Math.round(calC.clientWidth*dpr),h=Math.round(calC.clientHeight*dpr);
+  if(calC.width!==w||calC.height!==h){calC.width=w;calC.height=h}
+  const vw=video.videoWidth||16,vh=video.videoHeight||9,k=Math.min(w/vw,h/vh);
+  vr={x:(w-vw*k)/2/dpr,y:(h-vh*k)/2/dpr,w:vw*k/dpr,h:vh*k/dpr};
+  cctx.fillStyle='#000';cctx.fillRect(0,0,w,h);
+  try{cctx.drawImage(video,vr.x*dpr,vr.y*dpr,vr.w*dpr,vr.h*dpr)}catch(e){}
+  const P=([nx,ny])=>[(vr.x+nx*vr.w)*dpr,(vr.y+ny*vr.h)*dpr];
+  if(calPts.length===4){
+    const Hn=homog(BOARD_PTS,calPts);cctx.strokeStyle='#f2c94c';cctx.lineWidth=2*dpr;
+    for(const r of[R.bi,R.bo,R.ti,R.to,R.di,R.do]){cctx.beginPath();
+      for(let a=0;a<=90;a++){const t=a/90*Math.PI*2,[x,y]=P(ap(Hn,r*Math.sin(t),-r*Math.cos(t)));a?cctx.lineTo(x,y):cctx.moveTo(x,y)}cctx.stroke()}
+    for(let i=0;i<20;i++){const t=(i*18+9)*Math.PI/180,[x1,y1]=P(ap(Hn,R.bo*Math.sin(t),-R.bo*Math.cos(t))),[x2,y2]=P(ap(Hn,R.do*Math.sin(t),-R.do*Math.cos(t)));cctx.beginPath();cctx.moveTo(x1,y1);cctx.lineTo(x2,y2);cctx.stroke()}
+  }
+  cctx.font=`bold ${14*dpr}px Barlow,sans-serif`;
+  calPts.forEach((p,i)=>{const[x,y]=P(p);cctx.fillStyle='#1f9a5a';cctx.strokeStyle='#fff';cctx.lineWidth=2*dpr;cctx.beginPath();cctx.arc(x,y,7*dpr,0,7);cctx.fill();cctx.stroke();cctx.fillStyle='#fff';cctx.fillText(String(i+1),x+10*dpr,y-10*dpr)});
+  if(drag){
+    const[x,y]=P(drag.n);cctx.strokeStyle='#f2c94c';cctx.lineWidth=1.5*dpr;
+    cctx.beginPath();cctx.moveTo(x-24*dpr,y);cctx.lineTo(x+24*dpr,y);cctx.moveTo(x,y-24*dpr);cctx.lineTo(x,y+24*dpr);cctx.stroke();
+    // Lupe: 4-fach vergrößert, oberhalb des Fingers
+    const L=150,z=4,src=L/z/vr.w*vw;lp.width=L*dpr;lp.height=L*dpr;
+    lctx.fillStyle='#000';lctx.fillRect(0,0,L*dpr,L*dpr);
+    try{lctx.drawImage(video,drag.n[0]*vw-src/2,drag.n[1]*vh-src/2*(vh/vh),src,src,0,0,L*dpr,L*dpr)}catch(e){}
+    lctx.strokeStyle='#f2c94c';lctx.lineWidth=2*dpr;lctx.beginPath();lctx.moveTo(L*dpr/2,0);lctx.lineTo(L*dpr/2,L*dpr);lctx.moveTo(0,L*dpr/2);lctx.lineTo(L*dpr,L*dpr/2);lctx.stroke();
+    const r=calC.getBoundingClientRect();let lx=drag.cx-L/2,ly=drag.cy-L-40;if(ly<4)ly=drag.cy+40;
+    lx=Math.max(4,Math.min(r.width-L-4,lx));lp.style.left=lx+'px';lp.style.top=ly+'px';lp.hidden=false;
+  }else lp.hidden=true;
+  calRaf=requestAnimationFrame(calLoop);
+}
+function ptr(e){const r=calC.getBoundingClientRect(),cx=e.clientX-r.left,cy=e.clientY-r.top;return{cx,cy,n:toN(cx,cy)}}
+calC.addEventListener('pointerdown',e=>{if(calPts.length>=4)return;e.preventDefault();calC.setPointerCapture(e.pointerId);drag=ptr(e)});
+calC.addEventListener('pointermove',e=>{if(drag){e.preventDefault();drag=ptr(e)}});
+calC.addEventListener('pointerup',e=>{if(!drag)return;const d=ptr(e);drag=null;
+  if(d.n[0]<0||d.n[0]>1||d.n[1]<0||d.n[1]>1)return;calPts.push(d.n);calUI()});
+calC.addEventListener('pointercancel',()=>{drag=null});
+$('calBack').onclick=()=>{calPts.pop();calUI()};
+$('calRedo').onclick=()=>{calPts.length=0;calUI()};
+$('calCancel').onclick=closeCal;
+$('calOk').onclick=()=>{calib=calPts.slice();store.set(calibKey(),calib);buildMap();ref=prev=empty=null;closeCal();
+  hint('Kalibrierung gespeichert.');setTimeout(()=>hint(''),3000)};
+$('calBtn').onclick=startCal;
+{ // Mini-Scheibe: nur die 4 Kalibrierfelder beschriftet
+  let g=`<circle r="176" fill="#262626"/><circle r="166" fill="none" stroke="#d4302a" stroke-width="9"/><circle r="103" fill="none" stroke="#1c8f50" stroke-width="8"/><circle r="16" fill="#1c8f50"/><circle r="6" fill="#d4302a"/>`;
+  for(let i=0;i<20;i++){const t=(i*18+9)*Math.PI/180;g+=`<line x1="${(16*Math.sin(t)).toFixed(1)}" y1="${(-16*Math.cos(t)).toFixed(1)}" x2="${(170*Math.sin(t)).toFixed(1)}" y2="${(-170*Math.cos(t)).toFixed(1)}" stroke="#3a3a3a" stroke-width="2"/>`}
+  const lp=[[0,-196],[198,0],[0,198],[-198,0]];
+  BOARD_PTS.forEach(([x,y],i)=>{const[tx,ty]=lp[i];
+    g+=`<text x="${tx}" y="${ty}" font-size="30" fill="#f2c94c" font-weight="800" text-anchor="middle" dominant-baseline="central" font-family="Barlow Condensed,sans-serif">${CAL_FIELDS[i]}</text>`;
+    g+=`<circle class="cd" cx="${x*.98}" cy="${y*.98}" r="15"/><text x="${x*.98}" y="${y*.98}" font-size="17" fill="#111" font-weight="800" text-anchor="middle" dominant-baseline="central" pointer-events="none">${i+1}</text>`});
+  $('calSvg').innerHTML=g;
+}
 $('autoBtn').onclick=()=>{auto=!auto;$('autoBtn').textContent='Auto-Erkennung: '+(auto?'an':'aus');ref=null};
 $('refBtn').onclick=()=>{ref=empty=prev=null;hint('Referenzbild neu aufgenommen.');setTimeout(()=>hint(''),2500)};
 
