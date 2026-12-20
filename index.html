@@ -372,7 +372,7 @@ async function startCam(){
     video.srcObject=stream;await video.play();
     $('camBtn').textContent='Kamera neu starten';
     listCams();setupDims();wakeOn();
-    setTimeout(()=>{if(!runAutoCal(!!calib)&&!calib)hint('Scheibe nicht automatisch erkannt – Bildausschnitt prüfen und „Auto-Kalibrieren“ tippen, oder „Manuell“.')},1500);
+    setTimeout(()=>runAutoCal(!!calib),1500);
     clearInterval(timer);timer=setInterval(frame,100);
   }catch(e){setStatus('Kamera nicht verfügbar','bad');hint('Fehler: '+e.message+' – Seite in Chrome/Edge öffnen und Kamerazugriff erlauben.')}
 }
@@ -384,7 +384,7 @@ function setupDims(){
   $('wrap').style.aspectRatio=vw+'/'+vh;
   W=320;H=Math.round(320*vh/vw);cv.width=W;cv.height=H;
   calib=store.get(calibKey(),null);buildMap();ref=prev=empty=null;calBase=null;
-  if(!calib){setStatus('Kalibrierung nötig','busy');hint((vw>=vh?'Querformat':'Hochformat')+': Tippe auf „Kalibrieren“ und markiere 4 Punkte am Doppelring.')}
+  if(!calib){setStatus('Suche Scheibe …','busy');hint('Scheibe wird automatisch gesucht – ganze Scheibe ins Bild halten.')}
   else{setStatus('Bereit – warte auf Pfeil','ok');hint('')}
 }
 /* Bildschirm wach halten, solange die Kamera läuft */
@@ -520,6 +520,7 @@ function draw(){
     for(let i=0;i<W*H;i++)if(lastBin[i]){id.data[i*4]=255;id.data[i*4+3]=200}
     g.putImageData(id,0,0);octx.imageSmoothingEnabled=false;octx.drawImage(dbgC,0,0,w,h);
   }
+  if(performance.now()<diagUntil){octx.globalAlpha=.85;octx.drawImage(diagC,0,0,w,h);octx.globalAlpha=1}
   if(calibTmp){
     octx.fillStyle='#f2c94c';
     calibTmp.forEach(([nx,ny])=>{octx.beginPath();octx.arc(nx*w,ny*h,7*dpr,0,7);octx.fill()});
@@ -541,12 +542,23 @@ $('camBtn').onclick=startCam;
 $('camSel').onchange=()=>{if(stream)startCam()};
 
 /* ---------- Automatische Kalibrierung: Scheibe an rot/grünen Ringen erkennen ---------- */
-function acClassify(px,n){
-  const c=new Uint8Array(n);
-  for(let i=0,j=0;i<n;i++,j+=4){const r=px[j],g=px[j+1],b=px[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
-    if(mx-mn<45||mx<55)continue;
-    if(r===mx&&r-Math.max(g,b)>40&&r>g*1.6)c[i]=1;
-    else if(g===mx&&g-Math.max(r,b)>18&&g>r*1.35)c[i]=2}
+/* Vorverarbeitung: Weißabgleich (Gray-World) + Kontrast strecken -> RGB-Array */
+function acPrep(px,n){
+  let mr=0,mg=0,mb=0;for(let j=0;j<n*4;j+=4){mr+=px[j];mg+=px[j+1];mb+=px[j+2]}mr/=n;mg/=n;mb/=n;
+  const m=(mr+mg+mb)/3||1,cl=v=>Math.min(1.8,Math.max(.6,v)),gr=cl(m/mr),gg=cl(m/mg),gb=cl(m/mb);
+  const hist=new Uint32Array(256);for(let j=0;j<n*4;j+=4)hist[Math.min(255,((px[j]*gr*77+px[j+1]*gg*150+px[j+2]*gb*29)>>8))|0]++;
+  let acc=0,lo=0,hi=255;for(let v=0;v<256;v++){acc+=hist[v];if(acc<n*.02)lo=v;if(acc<n*.98)hi=v}
+  const k=255/Math.max(30,hi-lo),out=new Uint8Array(n*3);
+  for(let i=0,j=0;i<n;i++,j+=4){out[i*3]=Math.max(0,Math.min(255,(px[j]*gr-lo)*k));out[i*3+1]=Math.max(0,Math.min(255,(px[j+1]*gg-lo)*k));out[i*3+2]=Math.max(0,Math.min(255,(px[j+2]*gb-lo)*k))}
+  return out;
+}
+/* Farbklassen: 1 = Rot, 2 = Grün. level 0 = streng … 3 = locker */
+function acClassify(rgb,n,level){
+  const sMin=[.42,.32,.24,.17][level],vMin=[60,45,35,26][level],c=new Uint8Array(n);
+  for(let i=0;i<n;i++){const r=rgb[i*3],g=rgb[i*3+1],b=rgb[i*3+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
+    if(mx<vMin||d<12||d/mx<sMin)continue;
+    if(r===mx){const h=(g-b)/d;if(h>-.6&&h<.55)c[i]=1}
+    else if(g===mx){const h=(b-r)/d;if(h>-.8&&h<.75&&d/mx>=sMin*.85)c[i]=2}}
   return c;
 }
 /* Farbflächen sammeln; Ringstücke um die größte ringförmige Fläche bilden die Scheibe */
@@ -589,7 +601,12 @@ function fitH(pairs){
 }
 /* px: RGBA, w/h: Bildgröße. Ergebnis: {ok, pts:[[nx,ny]x4] für 20/6/3/11, score, H} */
 function autoCalibPx(px,w,h){
-  const n=w*h,cls=acClassify(px,n);
+  const n=w*h,rgb=acPrep(px,n);let best=null;
+  for(let L=0;L<4;L++){const r=acRun(acClassify(rgb,n,L),w,h);r.level=L;if(!best||r.score>best.score)best=r;if(best.ok&&best.score>.7)break}
+  return best;
+}
+function acRun(cls,w,h){
+  const n=w*h;
   const at=(x,y)=>{x|=0;y|=0;return x<0||y<0||x>=w||y>=h?0:cls[y*w+x]};
   // 1) Grobe Lage aus Momenten – zwei Varianten, die bessere gewinnt
   const ring=acRing(cls,w,h);if(!ring)return{ok:false,score:0,pts:null,why:'Doppelring nicht gefunden'};
@@ -644,7 +661,7 @@ function autoCalibPx(px,w,h){
   return bestR||{ok:false,score:0,pts:null,why:'Scheibe nicht erkannt'};
 }
 const acC=document.createElement('canvas'),acX=acC.getContext('2d',{willReadFrequently:true});
-let calBase=null;
+let calBase=null,diagUntil=0;const diagC=document.createElement('canvas');
 function runAutoCal(silent){
   if(!stream||video.readyState<2||!video.videoWidth)return false;
   const vw=video.videoWidth,vh=video.videoHeight,w=640,h=Math.round(640*vh/vw);acC.width=w;acC.height=h;
@@ -653,7 +670,13 @@ function runAutoCal(silent){
   if(r.ok){calib=r.pts;store.set(calibKey(),calib);buildMap();ref=prev=empty=null;calBase=null;
     if(!silent){hint('Scheibe automatisch erkannt ✓');setTimeout(()=>hint(''),2500);setStatus('Bereit – warte auf Pfeil','ok')}
     return true}
-  if(!silent){hint('Scheibe nicht erkannt ('+r.why+'). Ganze Scheibe ins Bild, gleichmäßiges Licht – oder „Manuell“ kalibrieren.');if(!calib)setStatus('Kalibrierung nötig','busy')}
+  if(!silent){
+    /* Diagnose: zeigen, was als Rot/Grün erkannt wurde */
+    try{const n=w*h,cl=acClassify(acPrep(acX.getImageData(0,0,w,h).data,n),n,3),im=acX.createImageData(w,h);
+      for(let i=0;i<n;i++){if(cl[i]===1){im.data[i*4]=255;im.data[i*4+3]=230}else if(cl[i]===2){im.data[i*4+1]=255;im.data[i*4+3]=230}}
+      diagC.width=w;diagC.height=h;diagC.getContext('2d').putImageData(im,0,0);diagUntil=performance.now()+8000}catch(e){}
+    hint('Scheibe nicht erkannt ('+(r.why||'unklar')+'). Eingefärbt = was als Rot/Grün erkannt wird: Doppel- und Triple-Ring sollten als geschlossene Ringe erscheinen. Tipps: ganze Scheibe ins Bild, mehr Licht, näher ran – oder „Manuell“.');
+    if(!calib)setStatus('Kalibrierung nötig','busy')}
   return false;
 }
 /* Wackel-Ausgleich: Verschiebung zwischen zwei Bildern (±4 px) */
