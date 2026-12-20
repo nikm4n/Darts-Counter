@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dartscounter</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -205,6 +205,41 @@ Spieler 2</textarea>
 </section>
 </main>
 
+<style>
+/* Handy quer (z. B. in der Halterung): Kamera links, Spiel rechts, kein Seiten-Scrollen */
+header,main{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}
+@media (orientation:landscape) and (max-height:560px){
+  body{height:100dvh;overflow:hidden}
+  header{padding-top:4px;padding-bottom:4px;gap:8px}
+  header h1{font-size:22px}
+  #status{font-size:13px;padding:3px 10px}
+  main{grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:8px;padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom));height:calc(100dvh - 40px);max-width:none}
+  section{padding:8px;overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:100%}
+  #camSec>h2{display:none}
+  #wrap{height:auto;max-height:calc(100dvh - 120px);width:100%;margin:0 auto}
+  #camSec .row button{min-height:40px;padding:6px 10px;font-size:14px}
+  #camSec select{min-height:40px;font-size:14px}
+  #hint{font-size:13px;padding:5px 8px}
+  .pl{padding:4px 10px;margin-bottom:4px}
+  .pl .nm{font-size:16px}.pl .st{font-size:13px}
+  .pl .sc{font-size:40px}
+  .turn{margin:6px 0 4px}
+  .slot{min-height:44px;font-size:24px}
+  .tot{font-size:26px}
+  #finish{margin:6px 0;padding:6px 10px}
+  #finish .chip{font-size:24px;padding:6px 10px}
+  #info{min-height:0}
+  #play:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;align-items:start}
+  #play>*{grid-column:1}
+  #play>#dart{grid-column:2;grid-row:1/span 30;width:min(270px,calc(100dvh - 72px));max-width:none;margin:0;position:sticky;top:0}
+  #camSec .row{gap:6px}
+  #play>.row button{min-height:40px;padding:6px 10px}
+  #setup h2{font-size:20px;margin-bottom:4px}
+  #setup .modes{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px}
+  #setup .modes button{min-height:40px;padding:4px 6px;font-size:15px}
+  #setup textarea{min-height:0}
+}
+</style>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -256,7 +291,7 @@ showSet();
 const video=$('video'),ov=$('ov'),octx=ov.getContext('2d');
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 let stream=null,W=320,H=180,timer=null;
-let calib=store.get('calib',null),calibTmp=null,Hb=null,Hi=null,inMask=null;
+let calib=null,calibTmp=null,Hb=null,Hi=null,inMask=null;
 let ref=null,prev=null,empty=null,lastCur=null,lastBin=null,still=0,auto=true;
 
 function setStatus(t,c){const s=$('status');s.textContent=t;s.className=c||''}
@@ -276,16 +311,26 @@ async function startCam(){
     const v=id?{deviceId:{exact:id},width:{ideal:1280},height:{ideal:720}}:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}};
     stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false});
     video.srcObject=stream;await video.play();
-    const vw=video.videoWidth||1280,vh=video.videoHeight||720;
-    $('wrap').style.aspectRatio=vw+'/'+vh;
-    W=320;H=Math.round(320*vh/vw);cv.width=W;cv.height=H;
     $('camBtn').textContent='Kamera neu starten';
-    listCams();buildMap();ref=prev=empty=null;
-    if(!calib){setStatus('Kalibrierung nötig','busy');hint('Tippe auf „Kalibrieren“ und markiere 4 Punkte am Doppelring.')}
-    else{setStatus('Bereit – warte auf Pfeil','ok');hint('')}
+    listCams();setupDims();wakeOn();
     clearInterval(timer);timer=setInterval(frame,100);
   }catch(e){setStatus('Kamera nicht verfügbar','bad');hint('Fehler: '+e.message+' – Seite in Chrome/Edge öffnen und Kamerazugriff erlauben.')}
 }
+/* Bildmaße & Ausrichtung: Kalibrierung getrennt für quer/hoch gespeichert */
+let curDims='';
+const calibKey=()=>(video.videoWidth>=video.videoHeight?'calib_quer':'calib_hoch');
+function setupDims(){
+  const vw=video.videoWidth||1280,vh=video.videoHeight||720;curDims=vw+'x'+vh;
+  $('wrap').style.aspectRatio=vw+'/'+vh;
+  W=320;H=Math.round(320*vh/vw);cv.width=W;cv.height=H;
+  calib=store.get(calibKey(),null);buildMap();ref=prev=empty=null;
+  if(!calib){setStatus('Kalibrierung nötig','busy');hint((vw>=vh?'Querformat':'Hochformat')+': Tippe auf „Kalibrieren“ und markiere 4 Punkte am Doppelring.')}
+  else{setStatus('Bereit – warte auf Pfeil','ok');hint('')}
+}
+/* Bildschirm wach halten, solange die Kamera läuft */
+let wake=null;
+async function wakeOn(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&stream)wakeOn()});
 function buildMap(){
   if(!calib){Hb=Hi=inMask=null;return}
   const P=calib.map(([nx,ny])=>[nx*W,ny*H]);
@@ -336,6 +381,7 @@ function tipOf(blob){
 
 function frame(){
   if(!stream||video.readyState<2)return;
+  if(video.videoWidth&&video.videoWidth+'x'+video.videoHeight!==curDims){setupDims();return}
   cx.drawImage(video,0,0,W,H);
   const im=cx.getImageData(0,0,W,H).data,N=W*H,cur=new Uint8Array(N);
   for(let i=0,j=0;i<N;i++,j+=4)cur[i]=(im[j]*77+im[j+1]*150+im[j+2]*29)>>8;
@@ -400,7 +446,7 @@ ov.addEventListener('click',e=>{
   const r=ov.getBoundingClientRect();
   calibTmp.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
   if(calibTmp.length<4){hint(CAL_TXT[calibTmp.length]);draw();return}
-  calib=calibTmp;calibTmp=null;store.set('calib',calib);buildMap();ref=prev=empty=null;
+  calib=calibTmp;calibTmp=null;store.set(calibKey(),calib);buildMap();ref=prev=empty=null;
   hint('Kalibriert. Die gelben Ringe sollten auf der Scheibe liegen – sonst neu kalibrieren.');
   setStatus('Bereit – warte auf Pfeil','ok');setTimeout(()=>hint(''),5000);
 });
@@ -774,7 +820,7 @@ svg.addEventListener('click',e=>{
 
 window.addEventListener('resize',draw);
 render();
-if(calib)hint('Kalibrierung gespeichert – Kamera starten. Falls die Kamera bewegt wurde, neu kalibrieren.');
+if(store.get('calib_quer',null)||store.get('calib_hoch',null))hint('Kalibrierung gespeichert – Kamera starten. Falls die Kamera bewegt wurde, neu kalibrieren.');
 }
 </script>
 </body>
