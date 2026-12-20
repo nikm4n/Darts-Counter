@@ -46,6 +46,8 @@ h2{font-size:22px;margin-bottom:10px}
 #wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:.01;pointer-events:none}
 #ov{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#diagLine{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--mute);margin:6px 0 0;min-height:1.4em;overflow-wrap:anywhere}
+#diagLine b{color:var(--gold);font-weight:600}
 #hint{pointer-events:none;position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);padding:8px 12px;border-radius:10px;font-size:15px}
 #hint:empty{display:none}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
@@ -76,6 +78,7 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
     <canvas id="ov"></canvas>
     <div id="hint">Kamera starten, dann einmal „Kalibrieren“ tippen.</div>
   </div>
+  <p id="diagLine" aria-live="off"></p>
   <div class="row" style="margin-top:10px">
     <button class="pri" id="camBtn">Kamera starten</button>
     <select id="camSel" style="width:auto;max-width:220px"><option value="">Standardkamera</option></select>
@@ -418,6 +421,7 @@ const video=$('video'),ov=$('ov'),octx=ov.getContext('2d');
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 let stream=null,W=320,H=180,timer=null;
 let calib=null,calibTmp=null,Hb=null,Hi=null,inMask=null;
+let motHist=[],diag={mot:0,thr:0,still:0,cnt:0,blob:0,sh:'0,0',why:''},diagT=0;
 let waitClear=false,boardClear=false,ref=null,prev=null,empty=null,lastCur=null,lastBin=null,still=0,auto=true;
 
 function setStatus(t,c){const s=$('status');s.textContent=t;s.className=c||''}
@@ -564,7 +568,10 @@ function frame(){
   if(!ref){ref=cur;empty=cur;prev=cur;if(!calBase)calBase=cur;draw();return}
   const thr=+$('thr').value,ms=+$('minPx').value,mx=+$('maxPx').value;
   const mot=countDiff(cur,prev,thr);prev=cur;
-  if(mot>Math.max(8,ms*.4)){still=0;if(auto&&game)setStatus('Bewegung …','busy')}else still++;
+  motHist.push(mot);if(motHist.length>40)motHist.shift();
+  const noise=motHist.slice().sort((a,b)=>a-b)[Math.floor(motHist.length*.3)]||0,motThr=Math.max(8,ms*.4,noise*3+6);
+  if(mot>motThr){still=0;if(auto&&game)setStatus('Bewegung …','busy')}else still++;
+  diag.mot=mot;diag.thr=Math.round(motThr);diag.still=still;
   if(auto&&game&&st.winner<0&&still>=3&&still%3===0){
     if(st.turnDone||waitClear){
       setStatus(st.turnDone?(boardClear?'Pfeile gezogen ✓ – bitte bestätigen':'Bitte Aufnahme bestätigen'):'Pfeile ziehen …','busy');
@@ -578,9 +585,10 @@ function frame(){
       }
     }else{
       setStatus('Bereit – warte auf Pfeil','ok');
-      const sh=bestShift(cur,ref);let{bin,cnt}=diffBinS(cur,ref,thr,sh);lastBin=bin;
+      const sh=bestShift(cur,ref);let{bin,cnt}=diffBinS(cur,ref,thr,sh);lastBin=bin;diag.cnt=cnt;diag.sh=sh.join(',');diag.blob=0;
+      diag.why=cnt<ms?'':cnt>mx?'Änderung zu groß (über Max. '+mx+') – Person/Licht?':'';
       if(cnt>=ms&&cnt<=mx){
-        let blob=bestBlob(bin);
+        let blob=bestBlob(bin);diag.blob=blob.length;
         if(blob.length<cnt*.5){/* verstreut: Wackler? Mit größerer Toleranz prüfen, ob darunter ein Pfeil steckt */
           const r2=diffBinS(cur,ref,thr*.8,sh,1,true),b2=bestBlob(r2.bin);
           if(b2.length>=ms*.6&&b2.length>=r2.cnt*.5){bin=r2.bin;cnt=r2.cnt;blob=b2;lastBin=bin}
@@ -588,15 +596,18 @@ function frame(){
         if(blob.length<cnt*.5){/* verstreute Änderungen = Kamera hat gewackelt, kein Pfeil */
           ref=cur;if(!st.turn.length){empty=cur;runAutoCal(true)}
         }else if(blob.length>=ms*.6&&isRemoval(blob,cur)){/* Pfeil wurde gezogen, kein neuer Wurf */
-          ref=cur;
+          ref=cur;diag.why='gezogener Pfeil erkannt';
         }else if(blob.length>=ms*.6){
           const[tx,ty]=traceTip(tipOf(blob),cur,ref,sh,thr),sc=bestShift(cur,calBase),[bx,by]=ap(Hb,tx-sc[0]+.5,ty-sc[1]+.5),d=scoreAt(bx,by);
-          d.x=bx;d.y=by;d.img=snap(tx,ty);ref=cur;addDart(d,true);
+          d.x=bx;d.y=by;d.img=snap(tx,ty);ref=cur;diag.why='Wurf erkannt: '+lab(d);addDart(d,true);
         }
       }else if(cnt>mx&&still>=30){ref=cur;if(!st.turn.length){empty=cur;runAutoCal(true)}}
     }
   }
   if($('dbg').checked&&!st?.turnDone){lastBin=diffBin(cur,ref,thr).bin}
+  if(performance.now()-diagT>250){diagT=performance.now();
+    $('diagLine').innerHTML=!inMask?'<b>Noch nicht kalibriert</b>':!game?'<b>Spiel starten</b>, damit Würfe gezählt werden.':!auto?'Auto-Erkennung ist aus.':
+      `Bewegung ${diag.mot}/${diag.thr} · Ruhe ${Math.min(diag.still,99)} · Änderung ${diag.cnt} · Fläche ${diag.blob} · Versatz ${diag.sh}`+(diag.why?` · <b>${esc(diag.why)}</b>`:'')}
   draw();
 }
 
