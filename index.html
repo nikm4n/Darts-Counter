@@ -83,6 +83,7 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
     <button id="calManBtn">Manuell</button>
     <button id="autoBtn">Auto-Erkennung: an</button>
     <button id="refBtn">Referenz neu</button>
+    <button id="snapBtn">📸 Testbild speichern</button>
   </div>
   <details>
     <summary>Einstellungen Erkennung</summary>
@@ -934,6 +935,17 @@ $('calManBtn').onclick=startCal;
   $('calSvg').innerHTML=g;
 }
 $('autoBtn').onclick=()=>{auto=!auto;$('autoBtn').textContent='Auto-Erkennung: '+(auto?'an':'aus');ref=null};
+/* Testbild: Originalbild der Kamera in voller Auflösung speichern/teilen (zur Fehleranalyse) */
+$('snapBtn').onclick=async()=>{
+  if(!stream||!video.videoWidth){hint('Zuerst die Kamera starten.');return}
+  const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d').drawImage(video,0,0);
+  const d=new Date(),p=n=>String(n).padStart(2,'0'),name=`${d.getFullYear()}_${p(d.getMonth()+1)}_${p(d.getDate())} Darts Testbild ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));if(!blob){hint('Bild konnte nicht erstellt werden.');return}
+  const file=new File([blob],name,{type:'image/jpeg'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
+  hint('Testbild gespeichert: '+name);setTimeout(()=>hint(''),4000);
+};
 $('refBtn').onclick=()=>{ref=empty=prev=null;hint('Referenzbild neu aufgenommen.');setTimeout(()=>hint(''),2500)};
 
 /* ---------- Spiellogik ---------- */
