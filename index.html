@@ -1375,19 +1375,32 @@ function pumpSay(){
     u.pitch=Math.max(.5,Math.min(2,+$('vPitch').value||1));u.rate=Math.max(.6,Math.min(1.4,+$('vRate').value||1));
     let started=false,done=false;
     const fin=(ok,err)=>{if(done)return;done=true;sayBusy=false;
-      if(!ok&&job.tries<1&&(err==='canceled'||err==='interrupted')){job.tries++;setTimeout(pumpSay,250);return}
-      sayQ.shift();if(!ok&&err&&err!=='canceled'&&err!=='interrupted'){voiceEngine='Fehler der Sprachausgabe: '+err;showVoice()}
+      if(!ok&&job.tries<2&&(err==='canceled'||err==='interrupted'||err==='timeout')){job.tries++;
+        if(err==='timeout'){try{speechSynthesis.cancel()}catch(e){}}setTimeout(pumpSay,err==='timeout'?400:250);return}
+      sayQ.shift();if(!ok&&err&&err!=='canceled'&&err!=='interrupted'){voiceEngine='Fehler der Sprachausgabe: '+err+(err==='timeout'?' – Ersatz: Signalton':'');showVoice();beep(1)}
       setTimeout(pumpSay,60)};
     u.onstart=()=>{started=true;voiceEngine='Gerätestimme'+(v?' ('+v.name+')':'');showVoice()};
     u.onend=()=>fin(true);u.onerror=e=>fin(false,e&&e.error);
+    /* iOS-Fehler: hängt die Sprachausgabe (wartet, spricht aber nicht), erst leeren */
+    if(!speechSynthesis.speaking&&speechSynthesis.pending)speechSynthesis.cancel();
     if(speechSynthesis.paused)speechSynthesis.resume();
     speechSynthesis.speak(u);
-    setTimeout(()=>{if(!started&&!done){if(!speechSynthesis.speaking){voiceEngine='Keine Ausgabe – Kopfhörer/Bluetooth verbunden? Lautstärke? Ggf. Seite neu laden';showVoice()}fin(false,'timeout')}},4000);
-  }catch(e){sayBusy=false;sayQ.shift();voiceEngine='Sprachausgabe nicht möglich';showVoice()}
+    setTimeout(()=>{if(!started&&!done){if(!speechSynthesis.speaking){voiceEngine='Keine Ausgabe – Kopfhörer/Bluetooth verbunden? Lautstärke? Ggf. Seite neu laden';showVoice()}fin(false,'timeout')}},job.tries?2500:3500);
+  }catch(e){sayBusy=false;sayQ.shift();voiceEngine='Sprachausgabe nicht möglich';showVoice();console.warn('say err',e)}
 }
 /* iOS/Safari: Sprachausgabe einmal per Antippen freischalten, sonst bleiben spätere Ansagen stumm */
 let voiceUnlocked=false;
-function unlockVoice(){if(voiceUnlocked||!window.speechSynthesis)return;voiceUnlocked=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+function unlockVoice(){if(voiceUnlocked||!window.speechSynthesis)return;voiceUnlocked=true;
+  /* Freischalten mit einem kurzen, fast stummen Wort statt Leerzeichen – ein leerer Text bleibt auf iOS
+     manchmal für immer in der Warteschlange hängen und blockiert alle späteren Ansagen ("timeout"). */
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('ok');u.lang='de-DE';u.volume=.01;u.rate=1.4;
+    speechSynthesis.speak(u);setTimeout(()=>{try{if(!sayBusy&&speechSynthesis.pending&&!speechSynthesis.speaking)speechSynthesis.cancel()}catch(e){}},1200)}catch(e){}
+  try{const AC=window.AudioContext||window.webkitAudioContext;if(AC&&!beepCtx){beepCtx=new AC();beepCtx.resume()}}catch(e){}}
+let beepCtx=null;
+/* Ersatz, wenn die Gerätestimme ausfällt: kurzer Signalton (1 Ton = Treffer, 2 Töne = Aufnahme fertig) */
+function beep(n=1){try{if(!beepCtx)return;beepCtx.resume();for(let i=0;i<n;i++){const o=beepCtx.createOscillator(),g=beepCtx.createGain(),t=beepCtx.currentTime+i*.18;
+  o.frequency.value=880;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.14);
+  o.connect(g).connect(beepCtx.destination);o.start(t);o.stop(t+.15)}}catch(e){}}
 addEventListener('pointerdown',unlockVoice,{capture:true});addEventListener('keydown',unlockVoice,{capture:true});
 function syncVoiceUI(){const v=$('voice').checked?$('vStyle').value:'off';$('annStyle').value=v;$('voiceBtn').textContent=v==='off'?'🔇':'🔊'}
 $('annStyle').onchange=()=>{const v=$('annStyle').value;if(v==='off'){$('voice').checked=false}else{$('voice').checked=true;$('vStyle').value=v}
