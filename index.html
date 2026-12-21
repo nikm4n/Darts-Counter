@@ -631,10 +631,15 @@ function gridTipMerged(blob,bin){
   let cx=0,cy=0;for(const i of blob){cx+=i%GS;cy+=(i/GS)|0}cx/=blob.length;cy/=blob.length;
   const e=gridDirToFlight(g2mm(cx),g2mm(cy));if(!e)return null;
   const tx=-e[0],ty=-e[1],tan=Math.tan(28*Math.PI/180);let pts=blob.slice();
+  let bmax=-1e9;for(const i of blob){const p=(i%GS-cx)*tx+(((i/GS)|0)-cy)*ty;if(p>bmax)bmax=p}
   for(const c of gridComps(bin)){if(c===blob||c.length<4)continue;if(c.includes(blob[0]))continue;
     let px=0,py=0;for(const i of c){px+=i%GS;py+=(i/GS)|0}px/=c.length;py/=c.length;
     const vx=px-cx,vy=py-cy,al=vx*tx+vy*ty,pe=Math.abs(vx*ty-vy*tx);
-    if(al>0&&al<=55*GF&&pe<=al*tan+6*GF)pts=pts.concat(c)}
+    if(!(al>0&&al<=55*GF&&pe<=al*tan+6*GF))continue;
+    /* nur Teile, die nahe am Pfeilende anschließen und schmal auf der Pfeilachse liegen (keine Ringkanten) */
+    let cmin=1e9,ps=0;for(const i of c){const x=i%GS-cx,y=((i/GS)|0)-cy,p=x*tx+y*ty;if(p<cmin)cmin=p;ps+=Math.abs(x*ty-y*tx)}
+    let pmn=1e9,pmx=-1e9;for(const i of c){const x=i%GS-cx,y=((i/GS)|0)-cy,q=x*ty-y*tx;if(q<pmn)pmn=q;if(q>pmx)pmx=q}
+    if(cmin<=bmax+(c.length>=12*GF*GF?22:10)*GF&&ps/c.length<=al*tan+6*GF)pts=pts.concat(c)}
   let best=-1e9;for(const i of pts){const p=(i%GS-cx)*tx+(((i/GS)|0)-cy)*ty;if(p>best)best=p}
   let sx=0,sy=0,n=0;for(const i of pts){const x=i%GS,y=(i/GS)|0,p=(x-cx)*tx+(y-cy)*ty;if(p>=best-1.5){sx+=x;sy+=y;n++}}
   let X=sx/n,Y=sy/n;
@@ -682,6 +687,16 @@ function gridTip(blob,cur,ref,thr,bin){
 /* Schatten (Lampe wirft den Pfeil-Schatten auf die Scheibe): Untergrund wird gleichmäßig dunkler,
    Farbverhältnis bleibt gleich → kein Pfeil. Schwarze Flights (sehr dunkel) und grauer Stahl (anderes Verhältnis) bleiben. */
 let lastShadow=null;
+function lineLike(b){let sx=0,sy=0;const n=b.length;for(const i of b){sx+=i%GS;sy+=(i/GS)|0}const mx=sx/n,my=sy/n;
+  let a=0,c=0,d=0;for(const i of b){const x=i%GS-mx,y=((i/GS)|0)-my;a+=x*x;c+=y*y;d+=x*y}a/=n;c/=n;d/=n;
+  const t=(a+c)/2,q=Math.sqrt(Math.max(0,(a-c)*(a-c)/4+d*d)),l1=t+q,l2=Math.max(.01,t-q);
+  return Math.sqrt(l1)*4>=22*GF&&l1/l2>=9}
+/* kurzer Strich entlang einer Ringkante (Versatz beim Wackeln) statt Pfeil? */
+function ringEdgeLine(b){let sx=0,sy=0;const n=b.length;for(const i of b){sx+=i%GS;sy+=(i/GS)|0}const mx=sx/n,my=sy/n;
+  let a=0,c=0,d=0;for(const i of b){const x=i%GS-mx,y=((i/GS)|0)-my;a+=x*x;c+=y*y;d+=x*y}
+  const ang=.5*Math.atan2(2*d,a-c),ux=Math.cos(ang),uy=Math.sin(ang),bx=g2mm(mx),by=g2mm(my),r=Math.hypot(bx,by)||1;
+  const radial=Math.abs((ux*bx+uy*by)/r);if(radial>.5)return false;
+  return [15.9,99,107,162,170].some(R=>Math.abs(r-R)<7)}
 function dropShadows(bin,cur,ref){
   const A=cur.c,B=ref.c;let n=0;const sh=lastShadow=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++){if(!bin[i])continue;const q=i*3,b0=B[q]+4,b1=B[q+1]+4,b2=B[q+2]+4;if(b0+b1+b2<90)continue;
@@ -761,15 +776,20 @@ function frame(){
         setStatus('Bereit – warte auf Pfeil','ok');
         let{bin,cnt}=diffBinS(R.g,gRef,thr,[0,0],1,false,GD);for(let i=0;i<bin.length;i++)if(bin[i]&&gExcl[i]){bin[i]=0;cnt--}cnt-=dropShadows(bin,R.g,gRef);lastGBin=bin;diag.cnt=cnt;diag.blob=0;
         diag.why=cnt>mx*2*GF*GF?'Änderung zu groß – Person/Licht?':'';
-        const gMin=Math.max(60,ms*2.5)*GF*GF;
+        let gMin=Math.max(60,ms*2.5)*GF*GF;
+        /* schwach sichtbarer Pfeil (schwarzer Schaft auf schwarzem Feld, Flight außerhalb): kleiner, aber
+           langgestreckter Fleck reicht auch */
+        let blob0=null;if(cnt>=30*GF*GF&&cnt<gMin*2){blob0=bestBlob(bin,GD);if(blob0.length>=30*GF*GF&&blob0.length<gMin&&lineLike(blob0))gMin=blob0.length}
         if(cnt>=gMin&&cnt<=mx*2*GF*GF){
-          let blob=bestBlob(bin,GD);diag.blob=blob.length;
+          let blob=blob0||bestBlob(bin,GD);diag.blob=blob.length;
           if(blob.length<cnt*.5&&blob.length<Math.max(150*GF*GF,gMin*2.5)){const r2=diffBinS(R.g,gRef,thr*.8,[0,0],1,true,GD);for(let i=0;i<r2.bin.length;i++)if(r2.bin[i]&&gExcl[i]){r2.bin[i]=0;r2.cnt--}r2.cnt-=dropShadows(r2.bin,R.g,gRef);const b2=bestBlob(r2.bin,GD);
             if(b2.length>=gMin&&b2.length>=r2.cnt*.5){bin=r2.bin;cnt=r2.cnt;blob=b2;lastGBin=bin}}
           const big=blob.length>=Math.max(150*GF*GF,gMin*2.5);
-          if(blob.length<cnt*.5&&!big){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='verstreute Änderung – kein Pfeil'}
+          /* nur verwerfen, wenn kein pfeilgroßer Fleck dabei ist – sonst würde ein Pfeil bei viel Bildrauschen
+             ins Vergleichsbild übernommen und nie mehr gezählt */
+          if(blob.length<cnt*.5&&!big&&(blob.length<gMin*1.5||ringEdgeLine(blob))){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='verstreute Änderung – kein Pfeil'}
           else if(blob.length>=gMin&&isRemovalG(blob,R.g)){gRef=R.g;diag.why='gezogener Pfeil erkannt'}
-          else if(blob.length>=gMin&&isRingArc(blob)){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='Randbogen (Wackeln) ignoriert'}
+          else if(blob.length>=gMin&&(isRingArc(blob)||blob.length<gMin*2.5&&ringEdgeLine(blob))){gRef=R.g;if(!st.turn.length)gEmpty=R.g;diag.why='Randbogen (Wackeln) ignoriert'}
           else if(blob.length>=gMin){
             const[bx,by]=gridTip(blob,R.g,gRef,thr,bin),d=scoreAt(bx,by);d.x=bx;d.y=by;
             const[u,v]=apH(R.H,bx,by);d.img=snapAt(u,v,R.w,R.h);gRef=R.g;diag.why='Wurf erkannt: '+lab(d);
