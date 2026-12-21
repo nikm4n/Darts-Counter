@@ -555,6 +555,7 @@ function boardSnap(){
   const w=480,h=Math.round(480*vh/vw);acC.width=w;acC.height=h;acX.drawImage(video,0,0,w,h);
   const px=acX.getImageData(0,0,w,h).data;let r=null;
   try{r=autoCalibPx(px,w,h,snapLevel)}catch(e){r=null}
+  lastSnapQ=r&&r.ok?r.score:0;
   if(r&&r.ok)snapLevel=r.level;
   let H_=r&&r.ok?r.H:null;const tracked=!!H_;
   if(!H_&&snapH&&snapW===w)H_=snapH;
@@ -1195,10 +1196,35 @@ $('calManBtn').onclick=startCal;
   $('calSvg').innerHTML=g;
 }
 $('autoBtn').onclick=()=>{auto=!auto;$('autoBtn').textContent='Auto-Erkennung: '+(auto?'an':'aus');ref=null};
-/* Testbild: Originalbild der Kamera in voller Auflösung speichern/teilen (zur Fehleranalyse) */
+/* Testbild: Originalbild der Kamera in voller Auflösung + Analyse-Streifen darunter
+   (Kalibrierung, erkannte Pfeile, Diagnosewerte) – das Originalbild selbst bleibt unverändert */
+let lastSnapQ=0;const APP_STAND='21.12.2026';
 $('snapBtn').onclick=async()=>{
   if(!stream||!video.videoWidth){hint('Zuerst die Kamera starten.');return}
-  const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d').drawImage(video,0,0);
+  const vw=video.videoWidth,vh=video.videoHeight,PH=Math.round(vw*.42);
+  const c=document.createElement('canvas');c.width=vw;c.height=vh+PH;const x=c.getContext('2d');x.drawImage(video,0,0);
+  x.fillStyle='#111';x.fillRect(0,vh,vw,PH);
+  /* Vorschau mit Kalibrierlinien und erkannten Pfeilen */
+  const th=PH-20,tw=Math.round(th*vw/vh),k=tw/W,kh=th/H,ox=10,oy=vh+10;
+  x.drawImage(video,ox,oy,tw,th);
+  if(Hi){const P=(bx,by)=>{const[a,b]=ap(Hi,bx,by);return[ox+a*k,oy+b*kh]};
+    x.lineWidth=Math.max(1,tw/400);x.strokeStyle='rgba(242,201,76,.9)';
+    for(const r of[R.bi,R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=72;a++){const t=a/72*Math.PI*2,[u,v]=P(r*Math.sin(t),-r*Math.cos(t));a?x.lineTo(u,v):x.moveTo(u,v)}x.stroke()}
+    for(let i=0;i<20;i++){const t=(i*18+9)*Math.PI/180,[a1,b1]=P(R.bo*Math.sin(t),-R.bo*Math.cos(t)),[a2,b2]=P(R.do*Math.sin(t),-R.do*Math.cos(t));x.beginPath();x.moveTo(a1,b1);x.lineTo(a2,b2);x.stroke()}
+    (st?.turn||[]).forEach((d,i)=>{if(d.x==null)return;const[u,v]=P(d.x,d.y);x.fillStyle='#e5484d';x.beginPath();x.arc(u,v,Math.max(4,tw/60),0,7);x.fill();
+      x.fillStyle='#fff';x.font=`bold ${Math.round(tw/22)}px sans-serif`;x.fillText((i+1)+': '+lab(d),u+tw/40,v-tw/40)})}
+  /* Textangaben */
+  const d0=new Date(),p2=n=>String(n).padStart(2,'0');
+  const lines=[`Dartscounter · Stand ${APP_STAND} · ${p2(d0.getDate())}.${p2(d0.getMonth()+1)}.${d0.getFullYear()} ${p2(d0.getHours())}:${p2(d0.getMinutes())}:${p2(d0.getSeconds())}`,
+    `Kamera ${vw}×${vh} · Kalibrierung ${Hi?'ja':'nein'} · Güte ${Math.round(lastSnapQ*100)} %`,
+    `Bewegung ${diag.mot}/${diag.thr} · Ruhe ${Math.min(diag.still,99)} · Änderung ${diag.cnt} · Fläche ${diag.blob} · Versatz ${diag.sh}`,
+    diag.why?'Status: '+diag.why:'Status: –',
+    `Spiel: ${game?game.mode:'–'} · Spieler: ${st&&st.ps?(st.ps[st.cur]?.name||''):'–'}`,
+    'Aufnahme: '+((st?.turn||[]).map((d,i)=>`${i+1}) ${lab(d)}`+(d.x!=null?` (x ${Math.round(d.x)}, y ${Math.round(d.y)} mm)`:' (manuell)')).join('  ')||'noch kein Pfeil')];
+  const fs=Math.max(14,Math.round(vw/55)),tx=ox+tw+20;x.fillStyle='#eee';x.font=`${fs}px ui-monospace,Menlo,monospace`;
+  let ty=vh+10+fs;for(const L of lines){
+    let line='';for(const w of L.split(' ')){const t=line?line+' '+w:w;if(x.measureText(t).width>vw-tx-10&&line){x.fillText(line,tx,ty);ty+=fs*1.3;line=w}else line=t}
+    x.fillText(line,tx,ty);ty+=fs*1.5}
   const d=new Date(),p=n=>String(n).padStart(2,'0'),name=`${d.getFullYear()}_${p(d.getMonth()+1)}_${p(d.getDate())} Darts Testbild ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));if(!blob){hint('Bild konnte nicht erstellt werden.');return}
   const file=new File([blob],name,{type:'image/jpeg'});
@@ -1386,7 +1412,7 @@ function pumpSay(){
     if(speechSynthesis.paused)speechSynthesis.resume();
     speechSynthesis.speak(u);
     setTimeout(()=>{if(!started&&!done){if(!speechSynthesis.speaking){voiceEngine='Keine Ausgabe – Kopfhörer/Bluetooth verbunden? Lautstärke? Ggf. Seite neu laden';showVoice()}fin(false,'timeout')}},job.tries?2500:3500);
-  }catch(e){sayBusy=false;sayQ.shift();voiceEngine='Sprachausgabe nicht möglich';showVoice();console.warn('say err',e)}
+  }catch(e){sayBusy=false;sayQ.shift();voiceEngine='Sprachausgabe nicht möglich';showVoice();}
 }
 /* iOS/Safari: Sprachausgabe einmal per Antippen freischalten, sonst bleiben spätere Ansagen stumm */
 let voiceUnlocked=false;
